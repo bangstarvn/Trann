@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Galaxy 3D — Dải Ngân Hà Kỷ Niệm</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="galaxy-canvas"></canvas>
+
+  <!-- Loading overlay -->
+  <div id="loader" class="loader">
+    <div class="loader-ring"></div>
+    <p id="loader-text">Đang khởi tạo dải ngân hà...</p>
+  </div>
+
+  <!-- Top-left HUD -->
+  <header class="hud-top">
+    <h1 id="site-title">Galaxy 3D</h1>
+    <p id="site-subtitle" class="subtitle"></p>
+    <div id="status-badge" class="badge hidden"></div>
+  </header>
+
+  <!-- Hover tooltip -->
+  <div id="planet-tooltip" class="tooltip hidden"></div>
+
+  <!-- Bottom control dock -->
+  <nav class="dock" aria-label="Điều khiển">
+    <button id="btn-toggle-orbit" class="dock-btn" title="Tạm dừng / tiếp tục quỹ đạo (Space)">
+      <span id="icon-orbit">⏸</span>
+      <span>Quỹ đạo</span>
+    </button>
+    <button id="btn-toggle-mode" class="dock-btn" title="Đổi kiểu hiển thị hành tinh (M)">
+      <span>🪐</span>
+      <span id="label-mode">Pha lê</span>
+    </button>
+    <button id="btn-reset-cam" class="dock-btn" title="Đặt lại góc nhìn (R)">
+      <span>🎯</span>
+      <span>Toàn cảnh</span>
+    </button>
+    <label class="dock-btn file-btn" title="Xem thử nhanh từ ảnh trên máy (không cần server)">
+      <span>🖼️</span>
+      <span>Chọn ảnh</span>
+      <input id="local-files-input" type="file" accept="image/*" multiple hidden />
+    </label>
+  </nav>
+
+  <!-- Photo lightbox modal -->
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="modal-backdrop"></div>
+    <div class="modal-card">
+      <button id="modal-close" class="modal-close" aria-label="Đóng">✕</button>
+      <div class="modal-media">
+        <button id="modal-prev" class="nav-arrow left" aria-label="Ảnh trước">‹</button>
+        <img id="modal-img" alt="" />
+        <button id="modal-next" class="nav-arrow right" aria-label="Ảnh sau">›</button>
+      </div>
+      <div class="modal-footer">
+        <div id="modal-caption" class="modal-caption"></div>
+        <div id="modal-index" class="modal-index"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sun wish modal -->
+  <div id="wish-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="wish-backdrop"></div>
+    <div class="modal-card wish-card">
+      <button id="wish-close" class="modal-close" aria-label="Đóng">✕</button>
+      <div class="wish-sun-orb" aria-hidden="true">☀</div>
+      <h2 id="wish-title" class="wish-title"></h2>
+      <p id="wish-message" class="wish-message"></p>
+      <div id="wish-signature" class="wish-signature"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
