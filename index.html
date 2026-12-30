@@ -2,8 +2,11 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Galaxy 3D — Dải Ngân Hà Kỷ Niệm</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Một Dải Ngân Hà Nhỏ ✦</title>
+  <meta property="og:title" content="Một Dải Ngân Hà Nhỏ ✦" />
+  <meta property="og:description" content="Chạm để mở dải ngân hà 3D dành riêng cho em." />
+  <meta name="theme-color" content="#03040a" />
   <link rel="stylesheet" href="./style.css" />
   <script type="importmap">
     {
@@ -20,39 +23,41 @@
   <!-- Loading overlay -->
   <div id="loader" class="loader">
     <div class="loader-ring"></div>
-    <p id="loader-text">Đang khởi tạo dải ngân hà...</p>
+    <p id="loader-text">Đang thắp sáng những vì sao...</p>
   </div>
 
-  <!-- Top-left HUD -->
-  <header class="hud-top">
-    <h1 id="site-title">Galaxy 3D</h1>
-    <p id="site-subtitle" class="subtitle"></p>
-    <div id="status-badge" class="badge hidden"></div>
-  </header>
+  <!-- 1-tap Intro overlay -->
+  <section id="intro" class="intro hidden" aria-label="Mở đầu">
+    <div class="intro-content">
+      <div class="intro-star" aria-hidden="true">✦</div>
+      <div id="intro-eyebrow" class="intro-eyebrow"></div>
+      <h1 id="intro-title" class="intro-title"></h1>
+      <p id="intro-subtitle" class="intro-subtitle"></p>
+      <button id="btn-enter" class="intro-btn">
+        <span id="intro-btn-text">Bước vào dải ngân hà</span>
+        <span class="intro-btn-arrow" aria-hidden="true">→</span>
+      </button>
+    </div>
+  </section>
 
   <!-- Hover tooltip -->
   <div id="planet-tooltip" class="tooltip hidden"></div>
 
-  <!-- Bottom control dock -->
-  <nav class="dock" aria-label="Điều khiển">
-    <button id="btn-toggle-orbit" class="dock-btn" title="Tạm dừng / tiếp tục quỹ đạo (Space)">
+  <!-- Minimal corner controls -->
+  <nav id="mini-controls" class="mini-controls hidden" aria-label="Điều khiển">
+    <button id="btn-music" class="icon-btn" title="Bật / tắt nhạc nền" aria-label="Bật hoặc tắt nhạc nền">
+      <span id="icon-music">♪</span>
+    </button>
+    <button id="btn-toggle-orbit" class="icon-btn" title="Tạm dừng / tiếp tục xoay (Space)" aria-label="Tạm dừng hoặc tiếp tục xoay">
       <span id="icon-orbit">⏸</span>
-      <span>Quỹ đạo</span>
     </button>
-    <button id="btn-toggle-mode" class="dock-btn" title="Đổi kiểu hiển thị hành tinh (M)">
-      <span>🪐</span>
-      <span id="label-mode">Pha lê</span>
+    <button id="btn-reset-cam" class="icon-btn" title="Về góc toàn cảnh (R)" aria-label="Về góc toàn cảnh">
+      <span>↺</span>
     </button>
-    <button id="btn-reset-cam" class="dock-btn" title="Đặt lại góc nhìn (R)">
-      <span>🎯</span>
-      <span>Toàn cảnh</span>
-    </button>
-    <label class="dock-btn file-btn" title="Xem thử nhanh từ ảnh trên máy (không cần server)">
-      <span>🖼️</span>
-      <span>Chọn ảnh</span>
-      <input id="local-files-input" type="file" accept="image/*" multiple hidden />
-    </label>
   </nav>
+
+  <!-- Subtle bottom hint -->
+  <div id="bottom-hint" class="bottom-hint hidden"></div>
 
   <!-- Photo lightbox modal -->
   <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
@@ -74,7 +79,7 @@
   <!-- Sun wish modal -->
   <div id="wish-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" id="wish-backdrop"></div>
-    <div class="modal-card wish-card">
+    <div class="modal-card wish-card" id="wish-card">
       <button id="wish-close" class="modal-close" aria-label="Đóng">✕</button>
       <div class="wish-sun-orb" aria-hidden="true">☀</div>
       <h2 id="wish-title" class="wish-title"></h2>

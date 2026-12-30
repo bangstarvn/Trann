@@ -1,20 +1,17 @@
 # Galaxy 3D (Static — GitHub Pages)
 
-Web 3D dải ngân hà thuần HTML/JS + Three.js, không cần cài Node.js hay bước build.
+Web 3D dải ngân hà thuần HTML/JS + Three.js, tối ưu cho cả máy tính và điện thoại (Messenger/Zalo), không cần cài Node.js hay bước build.
 
-## 1. Thêm ảnh
+## 1. Thêm ảnh & nhạc nền
 1. Chép ảnh (`.jpg`, `.png`, `.webp`, ...) vào thư mục `photos/`.
-2. Nháy đúp `update-manifest.bat` (hoặc chạy `powershell -ExecutionPolicy Bypass -File .\update-manifest.ps1`).
-   Có thể mở `photos/manifest.json` để sửa lại `caption` cho từng hành tinh.
+2. Nháy đúp `update-manifest.bat` để cập nhật `photos/manifest.json`.
+   - Các tên file kỹ thuật (`photo_001`, `IMG_...`) sẽ tự động ẩn trên giao diện.
+   - Nếu muốn hiện lời nhắn dưới 1 ảnh cụ thể, mở `photos/manifest.json` và sửa `caption` của ảnh đó.
+3. *(Tùy chọn)* Thả bài nhạc nền yêu thích vào thư mục gốc và đặt tên là `music.mp3`. Nếu chưa có `music.mp3`, web tự phát giai điệu không gian nhẹ tích hợp sẵn.
 
-## 2. Chạy thử trên máy
-- Nháy đúp `serve.bat` để mở server tĩnh tại `http://localhost:8080`.
-- Hoặc mở thẳng `index.html` rồi nhấn nút **Chọn ảnh** ở thanh công cụ phía dưới để xem thử ngay.
+## 2. Sửa chữ mở đầu & lời chúc Mặt Trời
+Mở `config.js` để sửa mục `intro` (màn hình mở đầu) và `sunWish` (lời chúc hiện dần khi nhấn vào Mặt Trời ở giữa).
 
-## 3. Đẩy lên GitHub Pages
-1. Tạo repo mới trên GitHub và push toàn bộ thư mục này lên nhánh `main`.
-2. Vào **Settings → Pages → Build and deployment**: chọn `Deploy from a branch`, nhánh `main`, thư mục `/ (root)` → **Save**.
-3. Sau ~1 phút, trang sẽ chạy tại `https://<username>.github.io/<repo>/`.
-
-## Tùy chỉnh nhanh
-Mở `config.js` để đổi tiêu đề, màu ngân hà, tốc độ quỹ đạo, hoặc chế độ hành tinh mặc định (`orb` / `sphere`).
+## 3. Chạy thử & đẩy lên GitHub Pages
+- Xem thử trên máy: nháy đúp `serve.bat` (`http://localhost:8080`).
+- Đẩy toàn bộ thư mục lên nhánh `main` của repo GitHub → **Settings → Pages → Deploy from a branch (`main` / `/root`)**.
