@@ -75,6 +75,8 @@ const state = {
   cameraAnim: null,
   typeTimer: null,
   typeFullText: '',
+  modalOpenedAt: 0,
+  wishOpenedAt: 0,
 };
 
 // ---------- Responsive Camera Framing ----------
@@ -1081,6 +1083,7 @@ btnEnter.addEventListener('click', () => {
 function openModal(idx) {
   if (idx < 0 || idx >= state.planets.length) return;
   state.activeModalIdx = idx;
+  state.modalOpenedAt = performance.now();
   const planet = state.planets[idx];
   modalImg.src = planet.entry.src;
   modalImg.alt = planet.entry.caption;
@@ -1103,7 +1106,10 @@ function stepModal(delta) {
 }
 
 modalClose.addEventListener('click', closeModal);
-modalBackdrop.addEventListener('click', closeModal);
+modalBackdrop.addEventListener('click', () => {
+  if (performance.now() - state.modalOpenedAt < 450) return;
+  closeModal();
+});
 modalPrev.addEventListener('click', () => stepModal(-1));
 modalNext.addEventListener('click', () => stepModal(1));
 
@@ -1147,6 +1153,7 @@ function openWishModal() {
   wishTitleEl.textContent = wish.title || 'Lời chúc ✦';
   wishSignatureEl.textContent = wish.signature || '';
   state.wishOpen = true;
+  state.wishOpenedAt = performance.now();
   tooltipEl.classList.add('hidden');
   wishModalEl.classList.remove('hidden');
   startTypewriter(wish.message || '', wish.typeSpeedMs || 32);
@@ -1162,8 +1169,12 @@ function closeWishModal() {
 }
 
 wishClose.addEventListener('click', closeWishModal);
-wishBackdrop.addEventListener('click', closeWishModal);
+wishBackdrop.addEventListener('click', () => {
+  if (performance.now() - state.wishOpenedAt < 500) return;
+  closeWishModal();
+});
 wishCardEl.addEventListener('click', (e) => {
+  if (performance.now() - state.wishOpenedAt < 500) return;
   if (e.target !== wishClose && state.typeTimer) {
     finishTypingImmediately();
   }
