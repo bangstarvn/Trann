@@ -4,14 +4,14 @@ export const CONFIG = {
 
   // Màn hình mở đầu 1 chạm (vừa tạo bất ngờ vừa kích hoạt nhạc nền trên điện thoại)
   intro: {
-    eyebrow: '✦ DÀNH RIÊNG CHO EM ✦',
+    eyebrow: '✦ DÀNH RIÊNG CHO EM TRANN✦',
     title: 'Một Dải Ngân Hà Nhỏ',
-    subtitle: 'Mỗi hành tinh là một khoảnh khắc đẹp mà anh muốn giữ lại',
+    subtitle: 'Mỗi hành tinh là một khoảnh khắc đẹp',
     buttonText: 'Bước vào dải ngân hà',
   },
 
   // Dòng gợi ý mờ ở đáy màn hình
-  hintText: '✦ chạm vào từng hành tinh, hoặc Mặt Trời ở giữa',
+  hintText: '✦ chạm vào từng hành tinh, hoặc nơi nào đó ^^',
 
   // Nhạc nền: thả file nhạc vào cùng thư mục và đặt tên music.mp3 (nếu chưa có file, web tự phát giai điệu không gian nhẹ)
   music: {
@@ -52,13 +52,22 @@ export const CONFIG = {
     ringChance: 0.45,
   },
 
+  // Chân dung 3D kết tinh từ các ngôi sao (chạm Mặt Trời lần 1: hội tụ sao · chạm lần 2: mở lời chúc)
+  portrait: {
+    src: './portrait.jpg',
+    worldSize: 22.5,
+    depth: 3.2,
+    hintText: '✦ kéo nhẹ để xoay khối 3D · chạm vào chòm sao lần nữa để mở lời chúc',
+    tooltip: 'Chạm lần nữa để mở lời chúc ✦',
+  },
+
   // Lời chúc khi nhấn vào Mặt Trời ở tâm dải ngân hà (hiện dần kiểu gõ chữ)
   sunWish: {
-    tooltip: 'Mặt Trời · Nhấn để mở lời chúc',
+    tooltip: 'Mặt Trời · Nơi ẩn chứa một lời chúc',
     title: 'Gửi tới vì sao sáng nhất ✦',
     message:
-      'Chúc em luôn rực rỡ, bình an và thật nhiều niềm vui mỗi ngày.\nMỗi khoảnh khắc của em đều là một hành tinh đáng nhớ trong dải ngân hà nhỏ này.',
-    signature: '— Dành riêng cho em',
+      'Chúc em Trann một năm luôn rực rỡ, bình an và thật nhiều niềm vui.\nMỗi khoảnh khắc của em đều là một hành tinh đáng nhớ trong dải ngân hà nhỏ này.\n***57 69 74 68 20 6c 6f 76 65 ***',
+    signature: '- For Trann',
     typeSpeedMs: 32,
   },
 

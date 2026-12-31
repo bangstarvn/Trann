@@ -7,8 +7,10 @@ import { CONFIG } from './config.js';
 
 // ---------- Mobile Detection & Performance Profile ----------
 const IS_MOBILE = window.innerWidth < 768 || /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+const PORTRAIT_GRID = IS_MOBILE ? 168 : 232;
+const STAR_COUNT = PORTRAIT_GRID * PORTRAIT_GRID; // 53,824 desktop | 28,224 mobile
+
 const PERF = {
-  starScale: IS_MOBILE ? 0.42 : 1.0,
   bgStarScale: IS_MOBILE ? 0.45 : 1.0,
   accentStarScale: IS_MOBILE ? 0.48 : 1.0,
   nebulaCount: IS_MOBILE ? 60 : 112,
@@ -43,8 +45,6 @@ const modalClose = document.getElementById('modal-close');
 const modalImg = document.getElementById('modal-img');
 const modalCaption = document.getElementById('modal-caption');
 const modalIndex = document.getElementById('modal-index');
-const modalPrev = document.getElementById('modal-prev');
-const modalNext = document.getElementById('modal-next');
 
 const wishModalEl = document.getElementById('wish-modal');
 const wishBackdrop = document.getElementById('wish-backdrop');
@@ -66,10 +66,17 @@ const state = {
   entered: false,
   orbitRunning: true,
   planetMode: CONFIG.defaultPlanetMode,
+  portraitStage: 'galaxy', // 'galaxy' | 'portrait'
+  portraitReady: false,
+  portraitEnteredAt: 0,
+  morph: 0,
+  morphTarget: 0,
+  lastAppliedVis: 1,
   activeModalIdx: -1,
   wishOpen: false,
   hoveredPlanet: null,
   hoveredSun: false,
+  hoveredPortrait: false,
   planets: [],
   photoEntries: [],
   cameraAnim: null,
@@ -83,14 +90,25 @@ const state = {
 function getDefaultCamPos() {
   const aspect = window.innerWidth / Math.max(1, window.innerHeight);
   if (aspect < 0.85) {
-    // Màn hình dọc (điện thoại): lùi camera ra để ôm trọn toàn bộ bề ngang dải ngân hà
     const pull = Math.min(1.85, 1.0 / Math.max(0.45, aspect));
     return new THREE.Vector3(0, 32 * pull * 0.82, 58 * pull);
   }
   return new THREE.Vector3(0, 29, 58);
 }
 
+function getPortraitCamPos() {
+  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+  const worldSize = CONFIG.portrait?.worldSize || 22.5;
+  const halfFovTan = Math.tan(THREE.MathUtils.degToRad(52 * 0.5));
+  // Đảm bảo khung chân dung sao vừa vặn cả chiều ngang điện thoại lẫn màn hình máy tính
+  const distForHeight = (worldSize * 0.7) / halfFovTan;
+  const distForWidth = (worldSize * 0.66) / (halfFovTan * Math.max(0.44, aspect));
+  const dist = Math.max(distForHeight, distForWidth);
+  return new THREE.Vector3(0, 0.9, dist);
+}
+
 const DEFAULT_TARGET = new THREE.Vector3(0, 0, 0);
+const PORTRAIT_TARGET = new THREE.Vector3(0, 0.4, 0);
 
 // ---------- Renderer & Scene ----------
 const renderer = new THREE.WebGLRenderer({
@@ -107,7 +125,6 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x03040a, 0.0036);
 
 const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 480);
-// Bắt đầu từ xa để tạo hiệu ứng bay lướt vào khi người xem nhấn nút mở đầu
 const introStartPos = getDefaultCamPos().multiplyScalar(2.05);
 introStartPos.y += 16;
 camera.position.copy(introStartPos);
@@ -134,6 +151,11 @@ composer.addPass(bloomPass);
 scene.add(new THREE.AmbientLight(0xcbd5ff, 0.9));
 const coreLight = new THREE.PointLight(0xffe0b5, 4.5, 140, 1.3);
 scene.add(coreLight);
+
+function computeProjScale() {
+  const halfFovRad = THREE.MathUtils.degToRad(camera.fov * 0.5);
+  return (window.innerHeight * renderer.getPixelRatio() * 0.5) / Math.tan(halfFovRad);
+}
 
 // ---------- Procedural Glow & Star Textures ----------
 function createGlowTexture(inner = 'rgba(255,255,255,1)', mid = 'rgba(180,200,255,0.45)', outer = 'rgba(0,0,0,0)') {
@@ -193,16 +215,25 @@ function createSparkleStarTexture() {
 
 const sparkleStarSprite = createSparkleStarTexture();
 const accentStars = [];
+const nebulaFadeItems = [];
 
-// ---------- Build Spiral Galaxy ----------
+// ---------- Build Morphable Spiral Galaxy <-> 3D Star Portrait ----------
 const galaxyGroup = new THREE.Group();
 scene.add(galaxyGroup);
 
+let morphGeometry = null;
+let morphMaterial = null;
+let morphPoints = null;
+
 function buildGalaxy() {
   const cfg = CONFIG.galaxy;
-  const starCount = Math.floor(cfg.starCount * PERF.starScale);
+  const starCount = STAR_COUNT;
   const positions = new Float32Array(starCount * 3);
-  const colors = new Float32Array(starCount * 3);
+  const galaxyColors = new Float32Array(starCount * 3);
+  const portraitPositions = new Float32Array(starCount * 3);
+  const portraitColors = new Float32Array(starCount * 4);
+  const seeds = new Float32Array(starCount);
+  const sizeScales = new Float32Array(starCount);
 
   const cIn = new THREE.Color(cfg.insideColor);
   const cMid = new THREE.Color(cfg.midColor);
@@ -219,6 +250,7 @@ function buildGalaxy() {
 
   for (let i = 0; i < starCount; i++) {
     const i3 = i * 3;
+    const i4 = i * 4;
 
     if (i < bulgeEnd) {
       const u = Math.pow(Math.random(), 0.65);
@@ -266,26 +298,171 @@ function buildGalaxy() {
       tmpColor.multiplyScalar(0.68);
     }
 
-    colors[i3] = tmpColor.r;
-    colors[i3 + 1] = tmpColor.g;
-    colors[i3 + 2] = tmpColor.b;
+    galaxyColors[i3] = tmpColor.r;
+    galaxyColors[i3 + 1] = tmpColor.g;
+    galaxyColors[i3 + 2] = tmpColor.b;
+
+    portraitPositions[i3] = positions[i3];
+    portraitPositions[i3 + 1] = positions[i3 + 1];
+    portraitPositions[i3 + 2] = positions[i3 + 2];
+
+    portraitColors[i4] = tmpColor.r;
+    portraitColors[i4 + 1] = tmpColor.g;
+    portraitColors[i4 + 2] = tmpColor.b;
+    portraitColors[i4 + 3] = 1.0;
+
+    seeds[i] = Math.random();
+    sizeScales[i] = 1.0;
   }
 
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  // Trộn ngẫu nhiên thứ tự các ngôi sao ngân hà trước khi ánh xạ vào lưới chân dung để sao từ cả 4 nhánh bay đan chéo đều về mọi phần khuôn mặt
+  for (let i = starCount - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const i3 = i * 3;
+    const j3 = j * 3;
+    for (let k = 0; k < 3; k++) {
+      const tmpP = positions[i3 + k];
+      positions[i3 + k] = positions[j3 + k];
+      positions[j3 + k] = tmpP;
+      const tmpC = galaxyColors[i3 + k];
+      galaxyColors[i3 + k] = galaxyColors[j3 + k];
+      galaxyColors[j3 + k] = tmpC;
+    }
+  }
 
-  const mat = new THREE.PointsMaterial({
-    size: IS_MOBILE ? 0.62 : 0.5,
-    map: starSprite,
-    vertexColors: true,
+  morphGeometry = new THREE.BufferGeometry();
+  morphGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  morphGeometry.setAttribute('aGalaxyColor', new THREE.BufferAttribute(galaxyColors, 3));
+  morphGeometry.setAttribute('aPortraitPos', new THREE.BufferAttribute(portraitPositions, 3));
+  morphGeometry.setAttribute('aPortraitColor', new THREE.BufferAttribute(portraitColors, 4));
+  morphGeometry.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
+  morphGeometry.setAttribute('aSizeScale', new THREE.BufferAttribute(sizeScales, 1));
+
+  const worldSize = CONFIG.portrait?.worldSize || 22.5;
+  const cellStep = worldSize / PORTRAIT_GRID;
+
+  morphMaterial = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uMorph: { value: 0 },
+      uGalaxyAngle: { value: 0 },
+      uProjScale: { value: computeProjScale() },
+      uGalaxySize: { value: IS_MOBILE ? 0.62 : 0.5 },
+      uPortraitSize: { value: cellStep * 1.72 },
+    },
+    vertexShader: `
+      attribute vec3 aGalaxyColor;
+      attribute vec3 aPortraitPos;
+      attribute vec4 aPortraitColor;
+      attribute float aSeed;
+      attribute float aSizeScale;
+
+      uniform float uTime;
+      uniform float uMorph;
+      uniform float uGalaxyAngle;
+      uniform float uProjScale;
+      uniform float uGalaxySize;
+      uniform float uPortraitSize;
+
+      varying vec3 vGalaxyColor;
+      varying vec4 vPortraitColor;
+      varying float vEase;
+      varying float vGlint;
+
+      void main() {
+        // Độ trễ phân tầng để các sao hội tụ thành làn sóng xoáy mềm mại nhưng vẫn chạm đích đúng 0.0 và 1.0
+        float delay = (1.0 - aPortraitColor.a) * 0.20 + aSeed * 0.18;
+        float m = clamp((uMorph * 1.38 - delay), 0.0, 1.0);
+        float ease = m * m * (3.0 - 2.0 * m);
+        vEase = ease;
+
+        // Vị trí trên dải ngân hà đang xoay theo uGalaxyAngle (khớp ma trận rotateY của Three.js)
+        float ca = cos(uGalaxyAngle);
+        float sa = sin(uGalaxyAngle);
+        vec3 gPos = vec3(
+          position.x * ca + position.z * sa,
+          position.y,
+          -position.x * sa + position.z * ca
+        );
+
+        // Chuyển động thở & nghiêng 3D nhẹ cho bức chân dung sao
+        float swayY = sin(uTime * 0.55) * 0.10;
+        float cy = cos(swayY);
+        float sy = sin(swayY);
+        vec3 rel = aPortraitPos - vec3(0.0, 0.4, 0.0);
+        vec3 pPos = vec3(
+          rel.x * cy + rel.z * sy,
+          rel.y + sin(uTime * 0.9 + aSeed * 12.0) * 0.035,
+          -rel.x * sy + rel.z * cy
+        ) + vec3(0.0, 0.4, 0.0);
+
+        // Quỹ đạo xoáy lốc giữa chừng khi các ngôi sao tụ về tâm
+        float midArc = sin(ease * 3.14159265);
+        vec3 mixedPos = mix(gPos, pPos, ease);
+        float swirl = midArc * (1.1 + aSeed * 0.85);
+        float cs = cos(swirl);
+        float ss = sin(swirl);
+        vec3 finalPos = vec3(
+          mixedPos.x * cs - mixedPos.z * ss,
+          mixedPos.y + midArc * (aSeed - 0.5) * 4.2,
+          mixedPos.x * ss + mixedPos.z * cs
+        );
+
+        vec4 mvPosition = modelViewMatrix * vec4(finalPos, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+
+        float tw = 0.5 + 0.5 * sin(uTime * (1.8 + aSeed * 3.2) + aSeed * 50.0);
+        vGlint = tw * step(0.84, aSeed);
+
+        float gSize = uGalaxySize * (0.78 + aSeed * 0.48);
+        float pSize = uPortraitSize * aSizeScale * (0.90 + tw * 0.20);
+        float worldSize = mix(gSize, pSize, ease);
+
+        gl_PointSize = clamp(worldSize * (uProjScale / max(1.0, -mvPosition.z)), 1.0, 40.0);
+
+        vGalaxyColor = aGalaxyColor;
+        vPortraitColor = aPortraitColor;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vGalaxyColor;
+      varying vec4 vPortraitColor;
+      varying float vEase;
+      varying float vGlint;
+
+      void main() {
+        vec2 uv = gl_PointCoord - vec2(0.5);
+        float d = length(uv) * 2.0;
+        if (d > 1.0) discard;
+
+        float core = smoothstep(1.0, 0.0, d);
+        float starGlow = pow(core, 1.7);
+        float pinpoint = smoothstep(0.44, 0.0, d);
+
+        // Chế độ ngân hà: alpha = 0 -> Premultiplied blend trở thành Additive nguyên bản
+        vec3 gRgb = vGalaxyColor * starGlow * 0.92;
+        vec4 gOut = vec4(gRgb, 0.0);
+
+        // Chế độ chân dung sao: Premultiplied alpha giúp giữ rõ cả tóc đen, hàng mi lẫn vùng sáng lấp lánh
+        float pMask = vPortraitColor.a;
+        float pAlpha = clamp((starGlow * 0.74 + pinpoint * 0.40) * pMask, 0.0, 0.96);
+        vec3 pCol = vPortraitColor.rgb + vec3(1.0, 0.97, 0.88) * (pinpoint * vGlint * 0.26);
+        vec4 pOut = vec4(pCol * pAlpha, pAlpha);
+
+        gl_FragColor = mix(gOut, pOut, vEase);
+      }
+    `,
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    opacity: 0.92,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
   });
 
-  galaxyGroup.add(new THREE.Points(geo, mat));
+  morphPoints = new THREE.Points(morphGeometry, morphMaterial);
+  morphPoints.frustumCulled = false;
+  scene.add(morphPoints);
 
   // Nebula glow clouds dọc theo chiều dày 3D
   const nebCount = PERF.nebulaCount;
@@ -295,11 +472,12 @@ function buildGalaxy() {
     const r = 5 + t * (cfg.radius * 0.84);
     const ang = ((i % cfg.branches) / cfg.branches) * Math.PI * 2 + r * cfg.spin * 0.068 + (Math.random() - 0.5) * 0.6;
     const colorIdx = t < 0.25 ? 0 : (t < 0.58 ? 1 : (i % 2 === 0 ? 2 : 3));
+    const baseOp = t < 0.25 ? 0.16 : 0.19;
     const spriteMat = new THREE.SpriteMaterial({
       map: nebulaSprite,
       color: nebPalette[colorIdx],
       transparent: true,
-      opacity: t < 0.25 ? 0.16 : 0.19,
+      opacity: baseOp,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
@@ -309,6 +487,183 @@ function buildGalaxy() {
     const scale = 14 + t * 13 + Math.random() * 8;
     sp.scale.set(scale, scale, 1);
     galaxyGroup.add(sp);
+    nebulaFadeItems.push({ mat: spriteMat, baseOpacity: baseOp });
+  }
+}
+
+// ---------- Build 3D Star Portrait Target Coordinates from portrait.jpg ----------
+function smoothstepJs(edge0, edge1, x) {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+async function loadPortraitIntoStars() {
+  const src = CONFIG.portrait?.src || './portrait.jpg';
+  try {
+    const img = await loadImage(src);
+    const G = PORTRAIT_GRID;
+    const c = document.createElement('canvas');
+    c.width = G;
+    c.height = G;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+
+    // Cover-crop vuông căn giữa khuôn mặt
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+    const scale = Math.max(G / iw, G / ih);
+    const dw = iw * scale;
+    const dh = ih * scale;
+    const dx = (G - dw) / 2;
+    const dy = ih > iw ? (G - dh) * 0.22 : (G - dh) / 2;
+    ctx.drawImage(img, dx, dy, dw, dh);
+
+    const data = ctx.getImageData(0, 0, G, G).data;
+    const total = G * G;
+    const lum = new Float32Array(total);
+    const satDiff = new Float32Array(total);
+
+    for (let i = 0; i < total; i++) {
+      const r = data[i * 4] / 255;
+      const g = data[i * 4 + 1] / 255;
+      const b = data[i * 4 + 2] / 255;
+      lum[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+      satDiff[i] = Math.max(r, g, b) - Math.min(r, g, b);
+    }
+
+    // Separable box-blur bán kính 4 để lấy độ cao nổi khối 3D mềm mại trên khuôn mặt
+    const tmpBlur = new Float32Array(total);
+    const blurLum = new Float32Array(total);
+    const R = 4;
+    for (let y = 0; y < G; y++) {
+      for (let x = 0; x < G; x++) {
+        let sum = 0;
+        let cnt = 0;
+        for (let k = -R; k <= R; k++) {
+          const nx = x + k;
+          if (nx >= 0 && nx < G) {
+            sum += lum[y * G + nx];
+            cnt++;
+          }
+        }
+        tmpBlur[y * G + x] = sum / cnt;
+      }
+    }
+    for (let y = 0; y < G; y++) {
+      for (let x = 0; x < G; x++) {
+        let sum = 0;
+        let cnt = 0;
+        for (let k = -R; k <= R; k++) {
+          const ny = y + k;
+          if (ny >= 0 && ny < G) {
+            sum += tmpBlur[ny * G + x];
+            cnt++;
+          }
+        }
+        blurLum[y * G + x] = sum / cnt;
+      }
+    }
+
+    const posAttr = morphGeometry.getAttribute('aPortraitPos');
+    const colAttr = morphGeometry.getAttribute('aPortraitColor');
+    const scaleAttr = morphGeometry.getAttribute('aSizeScale');
+
+    const pPos = posAttr.array;
+    const pCol = colAttr.array;
+    const pScale = scaleAttr.array;
+
+    const worldSize = CONFIG.portrait?.worldSize || 22.5;
+    const depthScale = CONFIG.portrait?.depth || 3.2;
+    const cellStep = worldSize / G;
+
+    const haloTints = [
+      [1.0, 0.9, 0.72],
+      [0.78, 0.58, 0.98],
+      [0.45, 0.88, 0.98],
+      [0.95, 0.75, 0.92],
+    ];
+
+    for (let gy = 0; gy < G; gy++) {
+      for (let gx = 0; gx < G; gx++) {
+        const idx = gy * G + gx;
+        const i3 = idx * 3;
+        const i4 = idx * 4;
+
+        const u = (gx + 0.5) / G;
+        const v = (gy + 0.5) / G;
+
+        const r = data[i4] / 255;
+        const g = data[i4 + 1] / 255;
+        const b = data[i4 + 2] / 255;
+        const l = lum[idx];
+        const bl = blurLum[idx];
+        const sd = satDiff[idx];
+
+        // Độ sắc cạnh cục bộ (mi mắt, nụ cười, ngón tay, lọn tóc)
+        const lx0 = lum[gy * G + Math.max(0, gx - 1)];
+        const lx1 = lum[gy * G + Math.min(G - 1, gx + 1)];
+        const ly0 = lum[Math.max(0, gy - 1) * G + gx];
+        const ly1 = lum[Math.min(G - 1, gy + 1) * G + gx];
+        const edge = Math.min(1, (Math.abs(lx1 - lx0) + Math.abs(ly1 - ly0)) * 2.2);
+
+        // Nhận diện nền tường trắng xám phẳng (bảo toàn 100% khuôn mặt, kẹp tóc, bàn tay thả tim và cổ áo)
+        const headEllipse = Math.pow((u - 0.57) / 0.165, 2) + Math.pow((v - 0.35) / 0.25, 2);
+        const inProtectedSubject = headEllipse < 1.0 || (v > 0.57 && u > 0.06 && u < 0.94);
+        const brightNeutral = inProtectedSubject
+          ? 0
+          : smoothstepJs(0.67, 0.77, l) * (1 - smoothstepJs(0.032, 0.072, sd));
+
+        const ovalDist = Math.hypot((u - 0.50) / 0.51, (v - 0.52) / 0.53);
+        const vignette = smoothstepJs(0.76, 1.03, ovalDist);
+        const bgWeight = Math.max(brightNeutral, vignette);
+
+        if (bgWeight > 0.58) {
+          // Chuyển các hạt nền tường thành vòng sao lơ lửng bao quanh bức chân dung 3D
+          const ang = Math.random() * Math.PI * 2;
+          const rad = 12.2 + Math.pow(Math.random(), 0.75) * 24;
+          pPos[i3] = Math.cos(ang) * rad;
+          pPos[i3 + 1] = 0.4 + (Math.random() - 0.5) * 21;
+          pPos[i3 + 2] = (Math.random() - 0.5) * 15 - 2.2;
+
+          const tint = haloTints[idx % haloTints.length];
+          pCol[i4] = tint[0];
+          pCol[i4 + 1] = tint[1];
+          pCol[i4 + 2] = tint[2];
+          pCol[i4 + 3] = 0.20 + Math.random() * 0.22;
+          pScale[idx] = 0.58 + Math.random() * 0.42;
+        } else {
+          // Sao tạo hình chân dung 3D
+          const jx = (Math.random() - 0.5) * cellStep * 0.52;
+          const jy = (Math.random() - 0.5) * cellStep * 0.52;
+          pPos[i3] = (u - 0.5) * worldSize + jx;
+          pPos[i3 + 1] = (0.5 - v) * worldSize + 0.4 + jy;
+
+          // Khối nổi 3D: vòm đầu/vai kết hợp độ sáng đã làm mượt để mũi, má, bàn tay nổi tự nhiên
+          const dome = Math.max(0, 1 - (Math.pow((u - 0.53) / 0.43, 2) + Math.pow((v - 0.47) / 0.49, 2)));
+          pPos[i3 + 2] = ((dome * 0.55 + bl * 0.45) - 0.35) * depthScale - bgWeight * 1.6 + (Math.random() - 0.5) * 0.07;
+
+          // Tái tạo màu sao: unsharp nhẹ giúp hàng mi & đường cười rõ nét, tóc đen ánh xanh đêm ngân hà
+          const unsharp = (l - bl) * 0.36;
+          const shadowLift = 1 - smoothstepJs(0.05, 0.26, l);
+          const cr = Math.min(0.95, Math.max(0.06, Math.pow(r, 0.95) * 0.81 + unsharp + shadowLift * 0.075));
+          const cg = Math.min(0.95, Math.max(0.06, Math.pow(g, 0.95) * 0.81 + unsharp + shadowLift * 0.085));
+          const cb = Math.min(0.98, Math.max(0.10, Math.pow(b, 0.95) * 0.83 + unsharp + shadowLift * 0.155));
+
+          pCol[i4] = cr;
+          pCol[i4 + 1] = cg;
+          pCol[i4 + 2] = cb;
+          pCol[i4 + 3] = (1 - smoothstepJs(0.22, 0.58, bgWeight)) * 0.96;
+
+          pScale[idx] = 0.92 + (edge > 0.16 && l >= bl ? 0.24 : 0) + Math.random() * 0.15;
+        }
+      }
+    }
+
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    scaleAttr.needsUpdate = true;
+    state.portraitReady = true;
+  } catch {
+    state.portraitReady = false;
   }
 }
 
@@ -381,6 +736,7 @@ function buildAccentStars() {
     accentStars.push({
       sprite,
       mat,
+      radius: r,
       baseScale,
       phase: Math.random() * Math.PI * 2,
       speed: 1.4 + Math.random() * 2.6,
@@ -394,8 +750,8 @@ const shootingStars = [];
 function createShootingStar() {
   const positions = new Float32Array(6);
   const colors = new Float32Array([
-    1.0, 0.98, 0.92, // Đầu sao băng sáng trắng vàng
-    0.45, 0.72, 1.0, // Đuôi xanh mờ dần
+    1.0, 0.98, 0.92,
+    0.45, 0.72, 1.0,
   ]);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -436,7 +792,6 @@ function spawnShootingStar(s) {
     Math.sin(az) * Math.cos(elev) * dist
   );
 
-  // Hướng cắt chéo ngang bầu trời phía trên dải ngân hà
   const tangent = new THREE.Vector3(-Math.sin(az), -0.28 - Math.random() * 0.25, Math.cos(az));
   if (Math.random() < 0.5) tangent.x = -tangent.x;
   s.dir.copy(tangent).normalize();
@@ -471,7 +826,6 @@ function updateShootingStars(dt) {
     attr.setXYZ(1, tail.x, tail.y, tail.z);
     attr.needsUpdate = true;
 
-    // Fade in nhanh, fade out mượt
     s.mat.opacity = t < 0.18 ? (t / 0.18) * 0.92 : (1 - (t - 0.18) / 0.82) * 0.92;
   }
 }
@@ -480,7 +834,7 @@ for (let i = 0; i < (IS_MOBILE ? 2 : 3); i++) {
   shootingStars.push(createShootingStar());
 }
 
-// ---------- Galactic Core (Sun) ----------
+// ---------- Galactic Core (Sun) & Portrait Hit Volume ----------
 const coreGroup = new THREE.Group();
 scene.add(coreGroup);
 const sunHitMesh = new THREE.Mesh(
@@ -489,32 +843,42 @@ const sunHitMesh = new THREE.Mesh(
 );
 sunHitMesh.userData.isSun = true;
 coreGroup.add(sunHitMesh);
+
+const portraitHitMesh = new THREE.Mesh(
+  new THREE.SphereGeometry(11.5, 18, 18),
+  new THREE.MeshBasicMaterial({ visible: false })
+);
+portraitHitMesh.position.set(0, 0.4, 0);
+portraitHitMesh.userData.isPortrait = true;
+scene.add(portraitHitMesh);
+
+let coreSphereMat = null;
+let coreHalo1Mat = null;
+let coreHalo2Mat = null;
 {
-  const coreSphere = new THREE.Mesh(
-    new THREE.SphereGeometry(2.4, 32, 32),
-    new THREE.MeshBasicMaterial({ color: 0xfff0d4 })
-  );
+  coreSphereMat = new THREE.MeshBasicMaterial({ color: 0xfff0d4, transparent: true, opacity: 1 });
+  const coreSphere = new THREE.Mesh(new THREE.SphereGeometry(2.4, 32, 32), coreSphereMat);
   coreGroup.add(coreSphere);
 
-  const halo1 = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: createGlowTexture('rgba(255,244,214,0.95)', 'rgba(251,191,36,0.38)', 'rgba(0,0,0,0)'),
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    })
-  );
+  coreHalo1Mat = new THREE.SpriteMaterial({
+    map: createGlowTexture('rgba(255,244,214,0.95)', 'rgba(251,191,36,0.38)', 'rgba(0,0,0,0)'),
+    transparent: true,
+    opacity: 1,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const halo1 = new THREE.Sprite(coreHalo1Mat);
   halo1.scale.set(14, 14, 1);
   coreGroup.add(halo1);
 
-  const halo2 = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: createGlowTexture('rgba(196,181,253,0.45)', 'rgba(124,58,237,0.14)', 'rgba(0,0,0,0)'),
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    })
-  );
+  coreHalo2Mat = new THREE.SpriteMaterial({
+    map: createGlowTexture('rgba(196,181,253,0.45)', 'rgba(124,58,237,0.14)', 'rgba(0,0,0,0)'),
+    transparent: true,
+    opacity: 1,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const halo2 = new THREE.Sprite(coreHalo2Mat);
   halo2.scale.set(28, 28, 1);
   coreGroup.add(halo2);
 }
@@ -532,7 +896,6 @@ const musicEngine = (() => {
   let masterGain = null;
   let synthTimer = null;
 
-  // Kiểm tra sẵn lúc tải trang xem có music.mp3 không để khi chạm nút đầu tiên phát đồng bộ (không bị Safari/iOS chặn)
   if (CONFIG.music?.src) {
     fetch(CONFIG.music.src, { method: 'HEAD' })
       .then((res) => { mp3Available = res.ok; })
@@ -651,9 +1014,7 @@ const musicEngine = (() => {
   const stop = () => {
     playing = false;
     updateIcon();
-    if (audioEl) {
-      audioEl.pause();
-    }
+    if (audioEl) audioEl.pause();
     if (synthTimer) {
       clearTimeout(synthTimer);
       synthTimer = null;
@@ -749,7 +1110,7 @@ function createSquarePhotoTexture(img, circularMask = false) {
   return tex;
 }
 
-// ---------- Filter out raw filenames (e.g. photo_001, IMG_1234) ----------
+// ---------- Filter out raw filenames ----------
 function cleanCaption(raw) {
   const text = (raw || '').trim();
   if (!text) return '';
@@ -824,7 +1185,13 @@ function clearPlanets() {
 function loadImage(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (/^https?:\/\//i.test(src)) {
+      try {
+        if (new URL(src, window.location.href).origin !== window.location.origin) {
+          img.crossOrigin = 'anonymous';
+        }
+      } catch {}
+    }
     img.onload = () => resolve(img);
     img.onerror = (err) => reject(err);
     img.src = src;
@@ -896,76 +1263,89 @@ async function buildPlanetsFromEntries(entries) {
     planetPivot.position.set(Math.cos(startAngle) * orbitRadius, baseY, Math.sin(startAngle) * orbitRadius);
     orbitGroup.add(planetPivot);
 
-    const auraSprite = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: starSprite,
-        color: accent,
-        transparent: true,
-        opacity: 0.34,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      })
-    );
+    const fadeItems = [];
+
+    const auraMat = new THREE.SpriteMaterial({
+      map: starSprite,
+      color: accent,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const auraSprite = new THREE.Sprite(auraMat);
     auraSprite.scale.set(planetRadius * 4.2, planetRadius * 4.2, 1);
     planetPivot.add(auraSprite);
+    fadeItems.push({ mat: auraMat, baseOpacity: 0.34 });
 
     const orbTex = createSquarePhotoTexture(img, true);
     const sphereTex = createSquarePhotoTexture(img, false);
 
     // Mode 1: Crystal Orb
     const orbGroup = new THREE.Group();
-    const photoSprite = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: orbTex,
-        transparent: true,
-        depthWrite: true,
-      })
-    );
+    const photoSpriteMat = new THREE.SpriteMaterial({
+      map: orbTex,
+      transparent: true,
+      opacity: 1,
+      depthWrite: true,
+    });
+    const photoSprite = new THREE.Sprite(photoSpriteMat);
     photoSprite.scale.set(planetRadius * 1.9, planetRadius * 1.9, 1);
     orbGroup.add(photoSprite);
+    fadeItems.push({ mat: photoSpriteMat, baseOpacity: 1 });
 
+    const glassShellMat = createAtmosphereMaterial(accent, 0.78);
     const glassShell = new THREE.Mesh(
       new THREE.SphereGeometry(planetRadius * 1.07, IS_MOBILE ? 22 : 32, IS_MOBILE ? 22 : 32),
-      createAtmosphereMaterial(accent, 0.78)
+      glassShellMat
     );
     orbGroup.add(glassShell);
     planetPivot.add(orbGroup);
+    fadeItems.push({ mat: glassShellMat, baseOpacity: 0.78, isShader: true });
 
     // Mode 2: Textured 3D Sphere
     const sphereGroup = new THREE.Group();
+    const photoSphereMat = new THREE.MeshStandardMaterial({
+      map: sphereTex,
+      roughness: 0.45,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 1,
+    });
     const photoSphere = new THREE.Mesh(
       new THREE.SphereGeometry(planetRadius, IS_MOBILE ? 24 : 40, IS_MOBILE ? 24 : 40),
-      new THREE.MeshStandardMaterial({
-        map: sphereTex,
-        roughness: 0.45,
-        metalness: 0.08,
-      })
+      photoSphereMat
     );
     sphereGroup.add(photoSphere);
+    fadeItems.push({ mat: photoSphereMat, baseOpacity: 1 });
 
+    const sphereHaloMat = createAtmosphereMaterial(accent, 0.68);
     const sphereHalo = new THREE.Mesh(
       new THREE.SphereGeometry(planetRadius * 1.11, IS_MOBILE ? 20 : 32, IS_MOBILE ? 20 : 32),
-      createAtmosphereMaterial(accent, 0.68)
+      sphereHaloMat
     );
     sphereGroup.add(sphereHalo);
     planetPivot.add(sphereGroup);
+    fadeItems.push({ mat: sphereHaloMat, baseOpacity: 0.68, isShader: true });
 
     // Planetary ring
     if ((orderIdx + 1) % 2 === 0 && pCfg.ringChance > 0) {
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: accent,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
       const ring = new THREE.Mesh(
         new THREE.RingGeometry(planetRadius * 1.28, planetRadius * 1.64, IS_MOBILE ? 40 : 64),
-        new THREE.MeshBasicMaterial({
-          color: accent,
-          side: THREE.DoubleSide,
-          transparent: true,
-          opacity: 0.22,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        })
+        ringMat
       );
       ring.rotation.x = Math.PI / 2 - 0.3;
       ring.rotation.y = (orderIdx % 3) * 0.4;
       planetPivot.add(ring);
+      fadeItems.push({ mat: ringMat, baseOpacity: 0.22 });
     }
 
     const hitMesh = new THREE.Mesh(
@@ -978,12 +1358,14 @@ async function buildPlanetsFromEntries(entries) {
     state.planets.push({
       index: state.planets.length,
       entry,
+      loadedSrc: img.currentSrc || img.src || entry.src,
       orbitGroup,
       planetPivot,
       orbGroup,
       sphereGroup,
       photoSphere,
       hitMesh,
+      fadeItems,
       orbitRadius,
       baseY,
       planetRadius,
@@ -1005,8 +1387,39 @@ function applyPlanetMode() {
   }
 }
 
-// ---------- Load Manifest or Fallback Demo ----------
+// Ẩn mượt hành tinh & lõi Mặt Trời khi các ngôi sao hội tụ thành chân dung để không che khuất khuôn mặt
+function applyMorphSceneVisibility(morphVal) {
+  const vis = 1 - smoothstepJs(0.0, 0.55, morphVal);
+  if (Math.abs(vis - state.lastAppliedVis) < 0.002) return;
+  state.lastAppliedVis = vis;
+
+  const showGalaxyObjects = vis > 0.01;
+  planetsRoot.visible = showGalaxyObjects;
+  coreGroup.visible = showGalaxyObjects;
+  coreLight.intensity = 4.5 * vis;
+
+  if (coreSphereMat) coreSphereMat.opacity = vis;
+  if (coreHalo1Mat) coreHalo1Mat.opacity = vis;
+  if (coreHalo2Mat) coreHalo2Mat.opacity = vis;
+
+  for (const item of nebulaFadeItems) {
+    item.mat.opacity = item.baseOpacity * (0.15 + 0.85 * vis);
+  }
+
+  if (showGalaxyObjects) {
+    for (const p of state.planets) {
+      for (const f of p.fadeItems) {
+        if (f.isShader) f.mat.uniforms.uOpacity.value = f.baseOpacity * vis;
+        else f.mat.opacity = f.baseOpacity * vis;
+      }
+    }
+  }
+}
+
+// ---------- Load Manifest & Portrait ----------
 async function initPhotos() {
+  const portraitPromise = loadPortraitIntoStars();
+
   try {
     const res = await fetch(CONFIG.manifestUrl, { cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1034,13 +1447,13 @@ async function initPhotos() {
 
     if (entries.length === 0) throw new Error('No valid entries');
     loaderTextEl.textContent = `Đang thắp sáng ${entries.length} hành tinh...`;
-    await buildPlanetsFromEntries(entries);
+    await Promise.all([buildPlanetsFromEntries(entries), portraitPromise]);
   } catch {
     const demos = DEMO_PALETTES.map((pal, i) => ({
       src: createDemoPhotoUrl(i, `✦ #${i + 1}`, pal),
       caption: '',
     }));
-    await buildPlanetsFromEntries(demos);
+    await Promise.all([buildPlanetsFromEntries(demos), portraitPromise]);
   } finally {
     loaderEl.classList.add('fade-out');
     introEl.classList.remove('hidden');
@@ -1059,8 +1472,49 @@ function animateCameraTo(pos, target, durationMs = 1000) {
   };
 }
 
+// ---------- Portrait Convergence Stage <-> Galaxy Stage ----------
+function enterPortraitStage() {
+  if (!state.portraitReady) {
+    openWishModal();
+    return;
+  }
+  state.portraitStage = 'portrait';
+  state.morphTarget = 1;
+  state.portraitEnteredAt = performance.now();
+  state.hoveredSun = false;
+  state.hoveredPlanet = null;
+  tooltipEl.classList.add('hidden');
+
+  if (CONFIG.portrait?.hintText) {
+    bottomHintEl.textContent = CONFIG.portrait.hintText;
+    bottomHintEl.classList.remove('hidden');
+  }
+
+  animateCameraTo(getPortraitCamPos(), PORTRAIT_TARGET, 2100);
+}
+
+function exitPortraitStage() {
+  state.portraitStage = 'galaxy';
+  state.morphTarget = 0;
+  state.hoveredPortrait = false;
+  tooltipEl.classList.add('hidden');
+
+  if (CONFIG.hintText) {
+    bottomHintEl.textContent = CONFIG.hintText;
+    bottomHintEl.classList.remove('hidden');
+  } else {
+    bottomHintEl.classList.add('hidden');
+  }
+
+  animateCameraTo(getDefaultCamPos(), DEFAULT_TARGET, 1750);
+}
+
 function resetCameraSmooth() {
-  animateCameraTo(getDefaultCamPos(), DEFAULT_TARGET, 950);
+  if (state.portraitStage === 'portrait') {
+    exitPortraitStage();
+  } else {
+    animateCameraTo(getDefaultCamPos(), DEFAULT_TARGET, 950);
+  }
 }
 
 // ---------- 1-Tap Intro Enter ----------
@@ -1072,10 +1526,7 @@ btnEnter.addEventListener('click', () => {
   miniControlsEl.classList.remove('hidden');
   if (CONFIG.hintText) bottomHintEl.classList.remove('hidden');
 
-  // Bay lướt camera từ xa vào toàn cảnh dải ngân hà
   animateCameraTo(getDefaultCamPos(), DEFAULT_TARGET, 2300);
-
-  // Kích hoạt nhạc nền ngay trong thao tác chạm đầu tiên
   musicEngine.start();
 });
 
@@ -1085,9 +1536,9 @@ function openModal(idx) {
   state.activeModalIdx = idx;
   state.modalOpenedAt = performance.now();
   const planet = state.planets[idx];
-  modalImg.src = planet.entry.src;
-  modalImg.alt = planet.entry.caption;
-  modalCaption.textContent = planet.entry.caption;
+  modalImg.src = planet.loadedSrc || planet.entry.src;
+  modalImg.alt = planet.entry.caption || '';
+  modalCaption.textContent = planet.entry.caption || '';
   modalCaption.classList.toggle('hidden', !planet.entry.caption);
   modalIndex.textContent = `${idx + 1} / ${state.planets.length}`;
   tooltipEl.classList.add('hidden');
@@ -1099,19 +1550,11 @@ function closeModal() {
   modalEl.classList.add('hidden');
 }
 
-function stepModal(delta) {
-  if (state.planets.length === 0 || state.activeModalIdx < 0) return;
-  const next = (state.activeModalIdx + delta + state.planets.length) % state.planets.length;
-  openModal(next);
-}
-
 modalClose.addEventListener('click', closeModal);
 modalBackdrop.addEventListener('click', () => {
   if (performance.now() - state.modalOpenedAt < 450) return;
   closeModal();
 });
-modalPrev.addEventListener('click', () => stepModal(-1));
-modalNext.addEventListener('click', () => stepModal(1));
 
 // ---------- Sun Wish Modal (Typewriter) ----------
 function finishTypingImmediately() {
@@ -1166,6 +1609,10 @@ function closeWishModal() {
     state.typeTimer = null;
   }
   wishModalEl.classList.add('hidden');
+  // Sau khi đọc xong lời chúc và đóng lại, các ngôi sao tan nhẹ trở về dải ngân hà
+  if (state.portraitStage === 'portrait') {
+    exitPortraitStage();
+  }
 }
 
 wishClose.addEventListener('click', closeWishModal);
@@ -1198,10 +1645,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (state.wishOpen) closeWishModal();
     else if (state.activeModalIdx >= 0) closeModal();
-  } else if (e.key === 'ArrowRight' && state.activeModalIdx >= 0) {
-    stepModal(1);
-  } else if (e.key === 'ArrowLeft' && state.activeModalIdx >= 0) {
-    stepModal(-1);
+    else if (state.portraitStage === 'portrait') exitPortraitStage();
   } else if (e.code === 'Space' && !isAnyModalOpen()) {
     e.preventDefault();
     btnToggleOrbit.click();
@@ -1219,6 +1663,12 @@ function hitTestScene(clientX, clientY) {
   pointer.x = (clientX / window.innerWidth) * 2 - 1;
   pointer.y = -(clientY / window.innerHeight) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
+
+  if (state.portraitStage === 'portrait') {
+    const hits = raycaster.intersectObjects([portraitHitMesh], false);
+    return hits.length > 0 ? { type: 'portrait' } : null;
+  }
+
   const targets = [sunHitMesh, ...state.planets.map((p) => p.hitMesh)];
   const hits = raycaster.intersectObjects(targets, false);
   if (hits.length === 0) return null;
@@ -1232,13 +1682,20 @@ canvas.addEventListener('pointermove', (e) => {
   if (!state.entered || isAnyModalOpen() || e.pointerType === 'touch') return;
   const hit = hitTestScene(e.clientX, e.clientY);
   state.hoveredSun = hit?.type === 'sun';
+  state.hoveredPortrait = hit?.type === 'portrait';
   state.hoveredPlanet = hit?.type === 'planet' ? hit.planet : null;
 
   if (hit) {
     canvas.classList.add('hovering-planet');
-    const tipText = hit.type === 'sun'
-      ? (CONFIG.sunWish?.tooltip || 'Mặt Trời · Nhấn để mở lời chúc')
-      : hit.planet.entry.caption;
+    let tipText = '';
+    if (hit.type === 'sun') {
+      tipText = CONFIG.sunWish?.tooltip || 'Mặt Trời · Nhấn để xem điều bất ngờ';
+    } else if (hit.type === 'portrait') {
+      tipText = CONFIG.portrait?.tooltip || 'Chạm lần nữa để mở lời chúc ✦';
+    } else {
+      tipText = hit.planet.entry.caption;
+    }
+
     if (tipText) {
       tooltipEl.textContent = tipText;
       tooltipEl.style.left = `${e.clientX}px`;
@@ -1262,9 +1719,17 @@ canvas.addEventListener('pointerup', (e) => {
   if (!state.entered || isAnyModalOpen()) return;
   const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
   if (moved > 8) return;
+
   const hit = hitTestScene(e.clientX, e.clientY);
-  if (hit?.type === 'sun') openWishModal();
-  else if (hit?.type === 'planet') openModal(hit.planet.index);
+  if (hit?.type === 'sun') {
+    enterPortraitStage();
+  } else if (hit?.type === 'portrait') {
+    // Chặn chạm đúp ngay lúc sao mới bắt đầu bay về tâm
+    if (performance.now() - state.portraitEnteredAt < 750) return;
+    openWishModal();
+  } else if (hit?.type === 'planet') {
+    openModal(hit.planet.index);
+  }
 });
 
 // ---------- Resize ----------
@@ -1275,6 +1740,9 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
   composer.setSize(w, h);
+  if (morphMaterial) {
+    morphMaterial.uniforms.uProjScale.value = computeProjScale();
+  }
 });
 
 // ---------- Render Loop ----------
@@ -1285,40 +1753,61 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.05);
   const elapsed = clock.elapsedTime;
 
-  const shouldAdvance = state.orbitRunning && !isAnyModalOpen();
+  // Chuyển mượt uMorph giữa 0 (dải ngân hà) và 1 (chân dung 3D bằng sao)
+  if (state.morph !== state.morphTarget) {
+    const speed = state.morphTarget > state.morph ? 0.46 : 0.56;
+    if (state.morph < state.morphTarget) {
+      state.morph = Math.min(state.morphTarget, state.morph + dt * speed);
+    } else {
+      state.morph = Math.max(state.morphTarget, state.morph - dt * speed);
+    }
+    applyMorphSceneVisibility(state.morph);
+  }
+
+  const shouldAdvance = state.orbitRunning && !isAnyModalOpen() && state.portraitStage === 'galaxy';
   if (shouldAdvance) {
     galaxyGroup.rotation.y += CONFIG.galaxy.rotationSpeed * dt;
     planetsRoot.rotation.y = galaxyGroup.rotation.y;
   }
 
+  if (morphMaterial) {
+    morphMaterial.uniforms.uTime.value = elapsed;
+    morphMaterial.uniforms.uMorph.value = state.morph;
+    morphMaterial.uniforms.uGalaxyAngle.value = galaxyGroup.rotation.y;
+  }
+
   const basePulse = 1 + Math.sin(elapsed * 1.8) * 0.04 + (state.hoveredSun ? 0.1 : 0);
   coreGroup.scale.setScalar(coreGroup.scale.x + (basePulse - coreGroup.scale.x) * Math.min(1, dt * 10));
 
+  const innerDim = 1 - smoothstepJs(0.0, 0.5, state.morph);
   for (const s of accentStars) {
     const tw = 0.55 + 0.45 * Math.sin(elapsed * s.speed + s.phase);
-    s.mat.opacity = 0.35 + tw * 0.65;
+    const centerMask = s.radius < 22 ? innerDim : 1.0;
+    s.mat.opacity = (0.35 + tw * 0.65) * centerMask;
     const sc = s.baseScale * (0.82 + tw * 0.32);
     s.sprite.scale.set(sc, sc, 1);
   }
 
   updateShootingStars(dt);
 
-  for (const p of state.planets) {
-    if (shouldAdvance) {
-      const floatY = p.baseY + Math.sin(elapsed * 0.85 + p.index * 1.3) * 0.32;
-      const swayAngle = p.angle + Math.sin(elapsed * 0.35 + p.index) * 0.015;
-      p.planetPivot.position.set(
-        Math.cos(swayAngle) * p.orbitRadius,
-        floatY,
-        Math.sin(swayAngle) * p.orbitRadius
-      );
+  if (planetsRoot.visible) {
+    for (const p of state.planets) {
+      if (shouldAdvance) {
+        const floatY = p.baseY + Math.sin(elapsed * 0.85 + p.index * 1.3) * 0.32;
+        const swayAngle = p.angle + Math.sin(elapsed * 0.35 + p.index) * 0.015;
+        p.planetPivot.position.set(
+          Math.cos(swayAngle) * p.orbitRadius,
+          floatY,
+          Math.sin(swayAngle) * p.orbitRadius
+        );
+      }
+
+      p.photoSphere.rotation.y += 0.22 * dt;
+
+      const targetScale = state.hoveredPlanet === p ? 1.18 : 1.0;
+      const curScale = p.planetPivot.scale.x;
+      p.planetPivot.scale.setScalar(curScale + (targetScale - curScale) * Math.min(1, dt * 10));
     }
-
-    p.photoSphere.rotation.y += 0.22 * dt;
-
-    const targetScale = state.hoveredPlanet === p ? 1.18 : 1.0;
-    const curScale = p.planetPivot.scale.x;
-    p.planetPivot.scale.setScalar(curScale + (targetScale - curScale) * Math.min(1, dt * 10));
   }
 
   if (state.cameraAnim) {
