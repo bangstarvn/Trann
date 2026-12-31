@@ -1,0 +1,7 @@
+# Local Windows helper scripts (không cần đẩy lên GitHub Pages)
+serve.bat
+serve.ps1
+update-manifest.bat
+update-manifest.ps1
+.DS_Store
+Thumbs.db

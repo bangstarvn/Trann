@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Một Dải Ngân Hà Nhỏ ✦</title>
   <meta property="og:title" content="Một Dải Ngân Hà Nhỏ ✦" />
-  <meta property="og:description" content="Chạm để mở dải ngân hà 3D dành riêng cho em." />
+  <meta property="og:description" content="Mỗi hành tinh là một khoảnh khắc đẹp dành riêng cho em." />
+  <meta property="og:image" content="./portrait.jpg" />
   <meta name="theme-color" content="#03040a" />
   <link rel="stylesheet" href="./style.css" />
   <script type="importmap">
@@ -19,6 +20,7 @@
 </head>
 <body>
   <canvas id="galaxy-canvas"></canvas>
+  <canvas id="stardust-canvas" aria-hidden="true"></canvas>
 
   <!-- Loading overlay -->
   <div id="loader" class="loader">
@@ -76,12 +78,12 @@
 
   <!-- Sun wish modal -->
   <div id="wish-modal" class="modal hidden" role="dialog" aria-modal="true">
-    <div class="modal-backdrop" id="wish-backdrop"></div>
+    <div class="modal-backdrop wish-backdrop" id="wish-backdrop"></div>
     <div class="modal-card wish-card" id="wish-card">
       <button id="wish-close" class="modal-close" aria-label="Đóng">✕</button>
       <div class="wish-sun-orb" aria-hidden="true">☀</div>
       <h2 id="wish-title" class="wish-title"></h2>
-      <p id="wish-message" class="wish-message"></p>
+      <p id="wish-message" class="wish-message"><span id="wish-body-text"></span><span id="wish-secret" class="wish-secret"></span></p>
       <div id="wish-signature" class="wish-signature"></div>
     </div>
   </div>

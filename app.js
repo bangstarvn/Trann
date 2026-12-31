@@ -21,6 +21,8 @@ const PERF = {
 
 // ---------- DOM ----------
 const canvas = document.getElementById('galaxy-canvas');
+const stardustCanvas = document.getElementById('stardust-canvas');
+const stardustCtx = stardustCanvas.getContext('2d');
 const loaderEl = document.getElementById('loader');
 const loaderTextEl = document.getElementById('loader-text');
 const introEl = document.getElementById('intro');
@@ -52,6 +54,8 @@ const wishCardEl = document.getElementById('wish-card');
 const wishClose = document.getElementById('wish-close');
 const wishTitleEl = document.getElementById('wish-title');
 const wishMessageEl = document.getElementById('wish-message');
+const wishBodyTextEl = document.getElementById('wish-body-text');
+const wishSecretEl = document.getElementById('wish-secret');
 const wishSignatureEl = document.getElementById('wish-signature');
 
 // Hydrate intro & hint text
@@ -81,10 +85,112 @@ const state = {
   photoEntries: [],
   cameraAnim: null,
   typeTimer: null,
+  scrambleTimer: null,
+  showerTimers: [],
   typeFullText: '',
+  secretDecoded: false,
+  secretPlainText: '',
+  secretRawHex: '',
   modalOpenedAt: 0,
   wishOpenedAt: 0,
 };
+
+// ---------- 2D Stardust Cursor / Touch Trail & Spark Burst ----------
+const trailParticles = [];
+let lastTrailTime = 0;
+let lastTrailX = -999;
+let lastTrailY = -999;
+const TRAIL_COLORS = ['#fde68a', '#f5d0fe', '#67e8f9', '#ffffff', '#c084fc'];
+
+function syncStardustCanvasSize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  stardustCanvas.width = Math.floor(window.innerWidth * dpr);
+  stardustCanvas.height = Math.floor(window.innerHeight * dpr);
+  stardustCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+syncStardustCanvasSize();
+
+function spawnTrailParticle(x, y, burst = false) {
+  if (trailParticles.length > (IS_MOBILE ? 55 : 95) && !burst) return;
+  const ang = Math.random() * Math.PI * 2;
+  const spd = burst ? (38 + Math.random() * 95) : (8 + Math.random() * 24);
+  trailParticles.push({
+    x: x + (burst ? 0 : (Math.random() - 0.5) * 6),
+    y: y + (burst ? 0 : (Math.random() - 0.5) * 6),
+    vx: Math.cos(ang) * spd,
+    vy: Math.sin(ang) * spd - (burst ? 12 : 14),
+    size: burst ? (1.8 + Math.random() * 2.6) : (1.2 + Math.random() * 2.0),
+    life: 0,
+    maxLife: burst ? (0.55 + Math.random() * 0.35) : (0.38 + Math.random() * 0.24),
+    color: TRAIL_COLORS[(Math.random() * TRAIL_COLORS.length) | 0],
+    isCross: Math.random() < (burst ? 0.65 : 0.35),
+  });
+}
+
+function burstStardust(x, y, count = 22) {
+  for (let i = 0; i < count; i++) spawnTrailParticle(x, y, true);
+}
+
+function updateStardustOverlay(dt) {
+  if (trailParticles.length === 0) return;
+  stardustCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+
+  for (let i = trailParticles.length - 1; i >= 0; i--) {
+    const p = trailParticles[i];
+    p.life += dt;
+    if (p.life >= p.maxLife) {
+      trailParticles.splice(i, 1);
+      continue;
+    }
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vx *= 0.96;
+    p.vy *= 0.96;
+
+    const t = p.life / p.maxLife;
+    const alpha = (1 - t) * (1 - t);
+    const r = p.size * (1 - t * 0.45);
+
+    stardustCtx.save();
+    stardustCtx.globalAlpha = alpha;
+    stardustCtx.fillStyle = p.color;
+    stardustCtx.shadowColor = p.color;
+    stardustCtx.shadowBlur = 8;
+
+    if (p.isCross) {
+      stardustCtx.translate(p.x, p.y);
+      stardustCtx.beginPath();
+      const spike = r * 2.1;
+      const thin = r * 0.48;
+      stardustCtx.moveTo(0, -spike);
+      stardustCtx.quadraticCurveTo(thin, -thin, spike, 0);
+      stardustCtx.quadraticCurveTo(thin, thin, 0, spike);
+      stardustCtx.quadraticCurveTo(-thin, thin, -spike, 0);
+      stardustCtx.quadraticCurveTo(-thin, -thin, 0, -spike);
+      stardustCtx.fill();
+    } else {
+      stardustCtx.beginPath();
+      stardustCtx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      stardustCtx.fill();
+    }
+    stardustCtx.restore();
+  }
+
+  if (trailParticles.length === 0) {
+    stardustCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+  }
+}
+
+window.addEventListener('pointermove', (e) => {
+  if (!state.entered) return;
+  const now = performance.now();
+  if (now - lastTrailTime < 22) return;
+  if (Math.hypot(e.clientX - lastTrailX, e.clientY - lastTrailY) < 5) return;
+  lastTrailTime = now;
+  lastTrailX = e.clientX;
+  lastTrailY = e.clientY;
+  spawnTrailParticle(e.clientX, e.clientY, false);
+}, { passive: true });
 
 // ---------- Responsive Camera Framing ----------
 function getDefaultCamPos() {
@@ -124,7 +230,7 @@ renderer.toneMappingExposure = 1.05;
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x03040a, 0.0036);
 
-const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 480);
+const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 600);
 const introStartPos = getDefaultCamPos().multiplyScalar(2.05);
 introStartPos.y += 16;
 camera.position.copy(introStartPos);
@@ -133,11 +239,12 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.055;
 controls.minDistance = 8;
-controls.maxDistance = 175;
+controls.maxDistance = 280;
 controls.enablePan = false;
 
 // Post-processing bloom
 const composer = new EffectComposer(renderer);
+composer.setPixelRatio(renderer.getPixelRatio());
 composer.addPass(new RenderPass(scene, camera));
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
@@ -176,6 +283,7 @@ function createGlowTexture(inner = 'rgba(255,255,255,1)', mid = 'rgba(180,200,25
 
 const starSprite = createGlowTexture('rgba(255,255,255,1)', 'rgba(220,235,255,0.55)', 'rgba(0,0,0,0)');
 const nebulaSprite = createGlowTexture('rgba(167,139,250,0.35)', 'rgba(56,189,248,0.12)', 'rgba(0,0,0,0)');
+const planetShadowSprite = createGlowTexture('rgba(3,5,14,0.78)', 'rgba(3,5,14,0.38)', 'rgba(3,5,14,0)');
 
 function createSparkleStarTexture() {
   const size = 128;
@@ -263,7 +371,7 @@ function buildGalaxy() {
       positions[i3 + 2] = rxy * Math.sin(theta);
 
       tmpColor.lerpColors(cIn, cMid, Math.min(1, u * 0.9));
-      tmpColor.multiplyScalar(0.85);
+      tmpColor.multiplyScalar(0.42);
     } else if (i < armEnd) {
       const r = Math.pow(Math.random(), 0.92) * cfg.radius;
       const branchAngle = ((i % cfg.branches) / cfg.branches) * Math.PI * 2;
@@ -283,7 +391,7 @@ function buildGalaxy() {
       if (t < 0.42) tmpColor.lerpColors(cIn, cMid, t / 0.42);
       else tmpColor.lerpColors(cMid, cOut, (t - 0.42) / 0.58);
       const edgeFade = t > 0.85 ? 1 - ((t - 0.85) / 0.15) * 0.45 : 1.0;
-      tmpColor.multiplyScalar(edgeFade);
+      tmpColor.multiplyScalar(0.68 * edgeFade);
     } else {
       const r = Math.sqrt(Math.random()) * cfg.radius * 0.96;
       const ang = Math.random() * Math.PI * 2;
@@ -295,7 +403,7 @@ function buildGalaxy() {
 
       if (t < 0.45) tmpColor.lerpColors(cIn, cMid, t / 0.45);
       else tmpColor.lerpColors(cMid, cOut, (t - 0.45) / 0.55);
-      tmpColor.multiplyScalar(0.68);
+      tmpColor.multiplyScalar(0.42);
     }
 
     galaxyColors[i3] = tmpColor.r;
@@ -347,7 +455,7 @@ function buildGalaxy() {
       uMorph: { value: 0 },
       uGalaxyAngle: { value: 0 },
       uProjScale: { value: computeProjScale() },
-      uGalaxySize: { value: IS_MOBILE ? 0.62 : 0.5 },
+      uGalaxySize: { value: IS_MOBILE ? 0.48 : 0.40 },
       uPortraitSize: { value: cellStep * 1.72 },
     },
     vertexShader: `
@@ -436,11 +544,12 @@ function buildGalaxy() {
         if (d > 1.0) discard;
 
         float core = smoothstep(1.0, 0.0, d);
+        float galaxyGlow = pow(core, 3.6);
         float starGlow = pow(core, 1.7);
         float pinpoint = smoothstep(0.44, 0.0, d);
 
-        // Chế độ ngân hà: alpha = 0 -> Premultiplied blend trở thành Additive nguyên bản
-        vec3 gRgb = vGalaxyColor * starGlow * 0.92;
+        // Chế độ ngân hà: hạt sao mảnh mịn như sương sao để tôn nổi bật các hành tinh và Mặt Trời
+        vec3 gRgb = vGalaxyColor * (galaxyGlow * 0.34 + pinpoint * 0.14);
         vec4 gOut = vec4(gRgb, 0.0);
 
         // Chế độ chân dung sao: Premultiplied alpha giúp giữ rõ cả tóc đen, hàng mi lẫn vùng sáng lấp lánh
@@ -462,6 +571,7 @@ function buildGalaxy() {
 
   morphPoints = new THREE.Points(morphGeometry, morphMaterial);
   morphPoints.frustumCulled = false;
+  morphPoints.renderOrder = 1;
   scene.add(morphPoints);
 
   // Nebula glow clouds dọc theo chiều dày 3D
@@ -472,7 +582,7 @@ function buildGalaxy() {
     const r = 5 + t * (cfg.radius * 0.84);
     const ang = ((i % cfg.branches) / cfg.branches) * Math.PI * 2 + r * cfg.spin * 0.068 + (Math.random() - 0.5) * 0.6;
     const colorIdx = t < 0.25 ? 0 : (t < 0.58 ? 1 : (i % 2 === 0 ? 2 : 3));
-    const baseOp = t < 0.25 ? 0.16 : 0.19;
+    const baseOp = t < 0.25 ? 0.12 : 0.16;
     const spriteMat = new THREE.SpriteMaterial({
       map: nebulaSprite,
       color: nebPalette[colorIdx],
@@ -482,6 +592,7 @@ function buildGalaxy() {
       blending: THREE.AdditiveBlending,
     });
     const sp = new THREE.Sprite(spriteMat);
+    sp.renderOrder = 2;
     const ySpread = thick * (0.75 * (1 - t * 0.45));
     sp.position.set(Math.cos(ang) * r, gauss() * ySpread, Math.sin(ang) * r);
     const scale = 14 + t * 13 + Math.random() * 8;
@@ -729,6 +840,7 @@ function buildAccentStars() {
       blending: THREE.AdditiveBlending,
     });
     const sprite = new THREE.Sprite(mat);
+    sprite.renderOrder = 3;
     sprite.position.set(Math.cos(ang) * r, y, Math.sin(ang) * r);
     sprite.scale.set(baseScale, baseScale, 1);
     galaxyGroup.add(sprite);
@@ -744,15 +856,16 @@ function buildAccentStars() {
   }
 }
 
-// ---------- Shooting Stars ----------
+// ---------- Shooting Stars & Celebratory Meteor Shower ----------
 const shootingStars = [];
 
-function createShootingStar() {
+function createShootingStar(showerOnly = false) {
   const positions = new Float32Array(6);
-  const colors = new Float32Array([
-    1.0, 0.98, 0.92,
-    0.45, 0.72, 1.0,
-  ]);
+  const colors = new Float32Array(
+    showerOnly
+      ? [1.0, 0.96, 0.80, 0.75, 0.55, 1.0]
+      : [1.0, 0.98, 0.92, 0.45, 0.72, 1.0]
+  );
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -771,6 +884,7 @@ function createShootingStar() {
     line,
     geo,
     mat,
+    showerOnly,
     active: false,
     cooldown: 2.0 + Math.random() * 5.0,
     age: 0,
@@ -782,31 +896,69 @@ function createShootingStar() {
   };
 }
 
-function spawnShootingStar(s) {
-  const dist = 75 + Math.random() * 55;
-  const az = Math.random() * Math.PI * 2;
-  const elev = (Math.random() - 0.15) * 0.7;
-  s.pos.set(
-    Math.cos(az) * Math.cos(elev) * dist,
-    18 + Math.random() * 34,
-    Math.sin(az) * Math.cos(elev) * dist
-  );
+function spawnShootingStar(s, inFrontView = false) {
+  if (inFrontView) {
+    // Mưa sao băng lướt chéo ngang qua bầu trời phía sau khung lời chúc
+    const camDir = new THREE.Vector3();
+    camera.getWorldDirection(camDir);
+    const right = new THREE.Vector3().crossVectors(camDir, camera.up).normalize();
+    const up = new THREE.Vector3().crossVectors(right, camDir).normalize();
 
-  const tangent = new THREE.Vector3(-Math.sin(az), -0.28 - Math.random() * 0.25, Math.cos(az));
-  if (Math.random() < 0.5) tangent.x = -tangent.x;
-  s.dir.copy(tangent).normalize();
-  s.speed = 62 + Math.random() * 36;
-  s.tailLen = 11 + Math.random() * 9;
-  s.duration = 0.85 + Math.random() * 0.55;
+    const center = camera.position.clone().addScaledVector(camDir, 68 + Math.random() * 28);
+    const startOffsetRight = (Math.random() * 0.9 + 0.15) * (Math.random() < 0.75 ? 42 : -42);
+    const startOffsetUp = 16 + Math.random() * 26;
+    s.pos.copy(center).addScaledVector(right, startOffsetRight).addScaledVector(up, startOffsetUp);
+
+    const sweepSign = startOffsetRight >= 0 ? -1 : 1;
+    s.dir
+      .copy(right)
+      .multiplyScalar(sweepSign * (0.82 + Math.random() * 0.25))
+      .addScaledVector(up, -(0.42 + Math.random() * 0.22))
+      .normalize();
+    s.speed = 68 + Math.random() * 34;
+    s.tailLen = 17 + Math.random() * 10;
+    s.duration = 1.05 + Math.random() * 0.45;
+  } else {
+    const dist = 75 + Math.random() * 55;
+    const az = Math.random() * Math.PI * 2;
+    const elev = (Math.random() - 0.15) * 0.7;
+    s.pos.set(
+      Math.cos(az) * Math.cos(elev) * dist,
+      18 + Math.random() * 34,
+      Math.sin(az) * Math.cos(elev) * dist
+    );
+
+    const tangent = new THREE.Vector3(-Math.sin(az), -0.28 - Math.random() * 0.25, Math.cos(az));
+    if (Math.random() < 0.5) tangent.x = -tangent.x;
+    s.dir.copy(tangent).normalize();
+    s.speed = 62 + Math.random() * 36;
+    s.tailLen = 11 + Math.random() * 9;
+    s.duration = 0.85 + Math.random() * 0.55;
+  }
   s.age = 0;
   s.active = true;
+}
+
+function triggerMeteorShower() {
+  state.showerTimers.forEach((id) => clearTimeout(id));
+  state.showerTimers = [];
+  const totalWaves = IS_MOBILE ? 6 : 8;
+  for (let w = 0; w < totalWaves; w++) {
+    const tid = setTimeout(() => {
+      if (!state.wishOpen) return;
+      const idle = shootingStars.find((st) => !st.active) || shootingStars[w % shootingStars.length];
+      if (idle) spawnShootingStar(idle, true);
+    }, w * 330 + Math.floor(Math.random() * 140));
+    state.showerTimers.push(tid);
+  }
 }
 
 function updateShootingStars(dt) {
   for (const s of shootingStars) {
     if (!s.active) {
+      if (s.showerOnly) continue;
       s.cooldown -= dt;
-      if (s.cooldown <= 0) spawnShootingStar(s);
+      if (s.cooldown <= 0) spawnShootingStar(s, false);
       continue;
     }
 
@@ -815,7 +967,7 @@ function updateShootingStars(dt) {
     if (t >= 1) {
       s.active = false;
       s.mat.opacity = 0;
-      s.cooldown = 3.2 + Math.random() * 6.5;
+      if (!s.showerOnly) s.cooldown = 3.2 + Math.random() * 6.5;
       continue;
     }
 
@@ -826,16 +978,18 @@ function updateShootingStars(dt) {
     attr.setXYZ(1, tail.x, tail.y, tail.z);
     attr.needsUpdate = true;
 
-    s.mat.opacity = t < 0.18 ? (t / 0.18) * 0.92 : (1 - (t - 0.18) / 0.82) * 0.92;
+    s.mat.opacity = t < 0.18 ? (t / 0.18) * 0.95 : (1 - (t - 0.18) / 0.82) * 0.95;
   }
 }
 
-for (let i = 0; i < (IS_MOBILE ? 2 : 3); i++) {
-  shootingStars.push(createShootingStar());
-}
+const ambientMeteorCount = IS_MOBILE ? 2 : 3;
+const showerMeteorCount = IS_MOBILE ? 5 : 6;
+for (let i = 0; i < ambientMeteorCount; i++) shootingStars.push(createShootingStar(false));
+for (let i = 0; i < showerMeteorCount; i++) shootingStars.push(createShootingStar(true));
 
 // ---------- Galactic Core (Sun) & Portrait Hit Volume ----------
 const coreGroup = new THREE.Group();
+coreGroup.renderOrder = 4;
 scene.add(coreGroup);
 const sunHitMesh = new THREE.Mesh(
   new THREE.SphereGeometry(IS_MOBILE ? 4.2 : 3.4, 20, 20),
@@ -887,19 +1041,26 @@ buildGalaxy();
 buildBackgroundStars();
 buildAccentStars();
 
-// ---------- Background Music (MP3 if present, else Built-in Dreamy Ambient Synth) ----------
+// ---------- Background Music (Direct MP3 stream with instant iOS-safe Web Audio fallback) ----------
 const musicEngine = (() => {
   let playing = false;
-  let mp3Available = false;
+  let mp3Failed = false;
+  let usingSynth = false;
   let audioEl = null;
   let audioCtx = null;
   let masterGain = null;
   let synthTimer = null;
 
   if (CONFIG.music?.src) {
-    fetch(CONFIG.music.src, { method: 'HEAD' })
-      .then((res) => { mp3Available = res.ok; })
-      .catch(() => { mp3Available = false; });
+    audioEl = new Audio(CONFIG.music.src);
+    audioEl.preload = 'metadata';
+    audioEl.loop = true;
+    audioEl.volume = CONFIG.music?.volume ?? 0.45;
+    audioEl.addEventListener('error', () => {
+      mp3Failed = true;
+    });
+  } else {
+    mp3Failed = true;
   }
 
   const updateIcon = () => {
@@ -908,7 +1069,7 @@ const musicEngine = (() => {
     iconMusic.textContent = playing ? '♪' : '✕';
   };
 
-  const startAmbientSynth = () => {
+  const ensureAudioContextUnlocked = () => {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return false;
     if (!audioCtx) {
@@ -931,8 +1092,15 @@ const musicEngine = (() => {
       fb.connect(delay);
       lp.connect(audioCtx.destination);
     }
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    return true;
+  };
 
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+  const startAmbientSynth = () => {
+    if (!ensureAudioContextUnlocked()) return false;
+    usingSynth = true;
     const now = audioCtx.currentTime;
     masterGain.gain.cancelScheduledValues(now);
     masterGain.gain.setTargetAtTime(0.16, now, 0.8);
@@ -946,7 +1114,7 @@ const musicEngine = (() => {
     let step = 0;
 
     const playTone = (freq, dur, gainPeak, type = 'sine', offset = 0) => {
-      if (!audioCtx || !playing) return;
+      if (!audioCtx || !playing || !usingSynth) return;
       const t0 = audioCtx.currentTime + offset;
       const osc = audioCtx.createOscillator();
       const g = audioCtx.createGain();
@@ -962,7 +1130,7 @@ const musicEngine = (() => {
     };
 
     const tick = () => {
-      if (!playing) return;
+      if (!playing || !usingSynth) return;
       const chord = chords[Math.floor(step / 4) % chords.length];
       if (step % 4 === 0) {
         playTone(chord[0] * 0.5, 4.8, 0.24, 'sine', 0);
@@ -985,17 +1153,15 @@ const musicEngine = (() => {
     playing = true;
     updateIcon();
 
-    if (mp3Available && CONFIG.music?.src) {
-      if (!audioEl) {
-        audioEl = new Audio(CONFIG.music.src);
-        audioEl.loop = true;
-        audioEl.volume = CONFIG.music?.volume ?? 0.45;
-      }
+    // Mở khóa AudioContext đồng bộ ngay trong cử chỉ chạm để dự phòng trên iOS Safari / Messenger
+    ensureAudioContextUnlocked();
+
+    if (!mp3Failed && audioEl) {
+      usingSynth = false;
       const p = audioEl.play();
       if (p && typeof p.catch === 'function') {
         p.catch(() => {
-          mp3Available = false;
-          audioEl = null;
+          mp3Failed = true;
           if (playing && !startAmbientSynth()) {
             playing = false;
             updateIcon();
@@ -1013,6 +1179,7 @@ const musicEngine = (() => {
 
   const stop = () => {
     playing = false;
+    usingSynth = false;
     updateIcon();
     if (audioEl) audioEl.pause();
     if (synthTimer) {
@@ -1060,7 +1227,7 @@ function createAtmosphereMaterial(hexColor, opacity = 0.75) {
       varying vec3 vNormal;
       varying vec3 vViewDir;
       void main() {
-        float fresnel = pow(1.0 - max(dot(vNormal, vViewDir), 0.0), 2.6);
+        float fresnel = pow(1.0 - max(dot(vNormal, vViewDir), 0.0), 3.4);
         gl_FragColor = vec4(uColor, fresnel * uOpacity);
       }
     `,
@@ -1077,10 +1244,11 @@ function createSquarePhotoTexture(img, circularMask = false) {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const ctx = c.getContext('2d');
+  const radius = size / 2 - 2;
 
   if (circularMask) {
     ctx.beginPath();
-    ctx.arc(size / 2, size / 2, size / 2 - 4, 0, Math.PI * 2);
+    ctx.arc(size / 2, size / 2, radius, 0, Math.PI * 2);
     ctx.closePath();
     ctx.clip();
   }
@@ -1096,10 +1264,12 @@ function createSquarePhotoTexture(img, circularMask = false) {
   ctx.drawImage(img, dx, dy, dw, dh);
 
   if (circularMask) {
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
-    ctx.lineWidth = IS_MOBILE ? 6 : 8;
+    // Viền mảnh nằm gọn sát mép trong hình tròn, không bị dư gờ ra ngoài
+    const lw = IS_MOBILE ? 5 : 7;
+    ctx.strokeStyle = 'rgba(255, 250, 240, 0.82)';
+    ctx.lineWidth = lw;
     ctx.beginPath();
-    ctx.arc(size / 2, size / 2, size / 2 - 5, 0, Math.PI * 2);
+    ctx.arc(size / 2, size / 2, radius - lw * 0.5, 0, Math.PI * 2);
     ctx.stroke();
   }
 
@@ -1246,7 +1416,9 @@ async function buildPlanetsFromEntries(entries) {
     const orbitRadius = rMin + Math.pow(armFrac, 0.88) * (rMax - rMin);
     const radialT = orbitRadius / gCfg.radius;
     const planetRadius = pCfg.baseRadius * (0.9 + ((orderIdx * 37) % 8) * 0.028);
-    const accent = getGalaxyColorAt(orbitRadius).getHex();
+    const baseAccentCol = getGalaxyColorAt(orbitRadius);
+    const brightAccentCol = baseAccentCol.clone().lerp(new THREE.Color(0xffffff), 0.32);
+    const accent = brightAccentCol.getHex();
 
     const branchAngle = (branch / branches) * Math.PI * 2;
     const spinAngle = orbitRadius * gCfg.spin * 0.068;
@@ -1265,18 +1437,33 @@ async function buildPlanetsFromEntries(entries) {
 
     const fadeItems = [];
 
+    // Đệm tối mềm phía sau hành tinh giúp tách nền bụi sao và chống lóa ảnh
+    const cushionMat = new THREE.SpriteMaterial({
+      map: planetShadowSprite,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    const cushionSprite = new THREE.Sprite(cushionMat);
+    cushionSprite.scale.set(planetRadius * 3.1, planetRadius * 3.1, 1);
+    cushionSprite.renderOrder = 5;
+    planetPivot.add(cushionSprite);
+    fadeItems.push({ mat: cushionMat, baseOpacity: 0.72 });
+
     const auraMat = new THREE.SpriteMaterial({
       map: starSprite,
       color: accent,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.46,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
     const auraSprite = new THREE.Sprite(auraMat);
-    auraSprite.scale.set(planetRadius * 4.2, planetRadius * 4.2, 1);
+    auraSprite.scale.set(planetRadius * 3.8, planetRadius * 3.8, 1);
+    auraSprite.renderOrder = 6;
     planetPivot.add(auraSprite);
-    fadeItems.push({ mat: auraMat, baseOpacity: 0.34 });
+    const auraFade = { mat: auraMat, baseOpacity: 0.46 };
+    fadeItems.push(auraFade);
 
     const orbTex = createSquarePhotoTexture(img, true);
     const sphereTex = createSquarePhotoTexture(img, false);
@@ -1286,22 +1473,27 @@ async function buildPlanetsFromEntries(entries) {
     const photoSpriteMat = new THREE.SpriteMaterial({
       map: orbTex,
       transparent: true,
+      alphaTest: 0.02,
       opacity: 1,
       depthWrite: true,
     });
     const photoSprite = new THREE.Sprite(photoSpriteMat);
-    photoSprite.scale.set(planetRadius * 1.9, planetRadius * 1.9, 1);
+    photoSprite.scale.set(planetRadius * 2.02, planetRadius * 2.02, 1);
+    photoSprite.renderOrder = 7;
     orbGroup.add(photoSprite);
-    fadeItems.push({ mat: photoSpriteMat, baseOpacity: 1 });
+    const photoFade = { mat: photoSpriteMat, baseOpacity: 1 };
+    fadeItems.push(photoFade);
 
-    const glassShellMat = createAtmosphereMaterial(accent, 0.78);
+    const glassShellMat = createAtmosphereMaterial(accent, 0.72);
     const glassShell = new THREE.Mesh(
-      new THREE.SphereGeometry(planetRadius * 1.07, IS_MOBILE ? 22 : 32, IS_MOBILE ? 22 : 32),
+      new THREE.SphereGeometry(planetRadius * 1.01, IS_MOBILE ? 22 : 32, IS_MOBILE ? 22 : 32),
       glassShellMat
     );
+    glassShell.renderOrder = 8;
     orbGroup.add(glassShell);
     planetPivot.add(orbGroup);
-    fadeItems.push({ mat: glassShellMat, baseOpacity: 0.78, isShader: true });
+    const glassFade = { mat: glassShellMat, baseOpacity: 0.72, isShader: true };
+    fadeItems.push(glassFade);
 
     // Mode 2: Textured 3D Sphere
     const sphereGroup = new THREE.Group();
@@ -1316,36 +1508,41 @@ async function buildPlanetsFromEntries(entries) {
       new THREE.SphereGeometry(planetRadius, IS_MOBILE ? 24 : 40, IS_MOBILE ? 24 : 40),
       photoSphereMat
     );
+    photoSphere.renderOrder = 7;
     sphereGroup.add(photoSphere);
     fadeItems.push({ mat: photoSphereMat, baseOpacity: 1 });
 
-    const sphereHaloMat = createAtmosphereMaterial(accent, 0.68);
+    const sphereHaloMat = createAtmosphereMaterial(accent, 0.82);
     const sphereHalo = new THREE.Mesh(
       new THREE.SphereGeometry(planetRadius * 1.11, IS_MOBILE ? 20 : 32, IS_MOBILE ? 20 : 32),
       sphereHaloMat
     );
+    sphereHalo.renderOrder = 8;
     sphereGroup.add(sphereHalo);
     planetPivot.add(sphereGroup);
-    fadeItems.push({ mat: sphereHaloMat, baseOpacity: 0.68, isShader: true });
+    fadeItems.push({ mat: sphereHaloMat, baseOpacity: 0.82, isShader: true });
 
     // Planetary ring
+    let ringFade = null;
     if ((orderIdx + 1) % 2 === 0 && pCfg.ringChance > 0) {
       const ringMat = new THREE.MeshBasicMaterial({
         color: accent,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.36,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
       const ring = new THREE.Mesh(
-        new THREE.RingGeometry(planetRadius * 1.28, planetRadius * 1.64, IS_MOBILE ? 40 : 64),
+        new THREE.RingGeometry(planetRadius * 1.28, planetRadius * 1.72, IS_MOBILE ? 40 : 64),
         ringMat
       );
       ring.rotation.x = Math.PI / 2 - 0.3;
       ring.rotation.y = (orderIdx % 3) * 0.4;
+      ring.renderOrder = 8;
       planetPivot.add(ring);
-      fadeItems.push({ mat: ringMat, baseOpacity: 0.22 });
+      ringFade = { mat: ringMat, baseOpacity: 0.36 };
+      fadeItems.push(ringFade);
     }
 
     const hitMesh = new THREE.Mesh(
@@ -1359,6 +1556,12 @@ async function buildPlanetsFromEntries(entries) {
       index: state.planets.length,
       entry,
       loadedSrc: img.currentSrc || img.src || entry.src,
+      visited: false,
+      auraMat,
+      auraFade,
+      photoFade,
+      glassFade,
+      ringFade,
       orbitGroup,
       planetPivot,
       orbGroup,
@@ -1390,7 +1593,7 @@ function applyPlanetMode() {
 // Ẩn mượt hành tinh & lõi Mặt Trời khi các ngôi sao hội tụ thành chân dung để không che khuất khuôn mặt
 function applyMorphSceneVisibility(morphVal) {
   const vis = 1 - smoothstepJs(0.0, 0.55, morphVal);
-  if (Math.abs(vis - state.lastAppliedVis) < 0.002) return;
+  if (vis !== 0 && vis !== 1 && Math.abs(vis - state.lastAppliedVis) < 0.002) return;
   state.lastAppliedVis = vis;
 
   const showGalaxyObjects = vis > 0.01;
@@ -1531,11 +1734,29 @@ btnEnter.addEventListener('click', () => {
 });
 
 // ---------- Lightbox Modal ----------
+function markPlanetVisited(planet) {
+  if (planet.visited) return;
+  planet.visited = true;
+  planet.auraFade.baseOpacity = 0.16;
+  planet.auraMat.opacity = 0.16;
+  planet.glassFade.baseOpacity = 0.34;
+  planet.glassFade.mat.uniforms.uOpacity.value = 0.34;
+  planet.photoFade.baseOpacity = 0.78;
+  planet.photoFade.mat.opacity = 0.78;
+  if (planet.ringFade) {
+    planet.ringFade.baseOpacity = 0.15;
+    planet.ringFade.mat.opacity = 0.15;
+  }
+}
+
 function openModal(idx) {
   if (idx < 0 || idx >= state.planets.length) return;
   state.activeModalIdx = idx;
   state.modalOpenedAt = performance.now();
+  state.hoveredPlanet = null;
+  canvas.classList.remove('hovering-planet');
   const planet = state.planets[idx];
+  markPlanetVisited(planet);
   modalImg.src = planet.loadedSrc || planet.entry.src;
   modalImg.alt = planet.entry.caption || '';
   modalCaption.textContent = planet.entry.caption || '';
@@ -1556,21 +1777,58 @@ modalBackdrop.addEventListener('click', () => {
   closeModal();
 });
 
-// ---------- Sun Wish Modal (Typewriter) ----------
+// ---------- Sun Wish Modal (Typewriter + Hex Cipher Reveal + Meteor Shower) ----------
+function decodeHexUtf8(hexStr) {
+  const tokens = (hexStr || '').trim().match(/[0-9a-fA-F]{2}/g);
+  if (!tokens || tokens.length === 0) return '';
+  try {
+    const bytes = new Uint8Array(tokens.map((h) => parseInt(h, 16)));
+    return new TextDecoder('utf-8').decode(bytes).trim();
+  } catch {
+    return '';
+  }
+}
+
+function parseWishAndSecret() {
+  const wish = CONFIG.sunWish || {};
+  let msg = wish.message || '';
+  let rawHex = (wish.secretHex || '').trim();
+
+  // Tự tách dòng ***57 69...*** nếu viết gộp trực tiếp trong message
+  if (!rawHex) {
+    const inlineMatch = msg.match(/\n?\*{2,}\s*([0-9a-fA-F]{2}(?:\s+[0-9a-fA-F]{2})+)\s*\*{2,}\s*$/);
+    if (inlineMatch) {
+      rawHex = inlineMatch[1].trim();
+      msg = msg.slice(0, inlineMatch.index).trimEnd();
+    }
+  }
+  const decoded = rawHex ? decodeHexUtf8(rawHex) : '';
+  return { msg, rawHex, decoded };
+}
+
 function finishTypingImmediately() {
   if (state.typeTimer) {
     clearTimeout(state.typeTimer);
     state.typeTimer = null;
   }
-  wishMessageEl.textContent = state.typeFullText;
+  const hasSecret = Boolean(state.secretRawHex && state.secretPlainText);
+  wishBodyTextEl.textContent = hasSecret ? `${state.typeFullText}\n` : state.typeFullText;
+  wishSecretEl.textContent = hasSecret ? `***${state.secretRawHex} ***` : '';
   wishMessageEl.classList.remove('typing');
   wishSignatureEl.classList.add('show');
+  triggerMeteorShower();
 }
 
 function startTypewriter(text, speedMs) {
   if (state.typeTimer) clearTimeout(state.typeTimer);
   state.typeFullText = text;
-  wishMessageEl.textContent = '';
+  const hasSecret = Boolean(state.secretRawHex && state.secretPlainText);
+  const secretDisplay = hasSecret ? `***${state.secretRawHex} ***` : '';
+  const combined = hasSecret ? `${text}\n${secretDisplay}` : text;
+
+  wishBodyTextEl.textContent = '';
+  wishSecretEl.textContent = '';
+  wishSecretEl.classList.remove('decoded');
   wishMessageEl.classList.add('typing');
   wishSignatureEl.classList.remove('show');
 
@@ -1578,12 +1836,19 @@ function startTypewriter(text, speedMs) {
   const step = () => {
     if (!state.wishOpen) return;
     idx++;
-    wishMessageEl.textContent = text.slice(0, idx);
-    if (idx >= text.length) {
+    if (!hasSecret || idx <= text.length) {
+      wishBodyTextEl.textContent = text.slice(0, idx);
+      wishSecretEl.textContent = '';
+    } else {
+      wishBodyTextEl.textContent = `${text}\n`;
+      wishSecretEl.textContent = secretDisplay.slice(0, idx - text.length - 1);
+    }
+
+    if (idx >= combined.length) {
       finishTypingImmediately();
       return;
     }
-    const ch = text[idx - 1];
+    const ch = combined[idx - 1];
     const pause = ch === '\n' ? speedMs * 8 : (ch === '.' || ch === '!' || ch === '?') ? speedMs * 5 : speedMs;
     state.typeTimer = setTimeout(step, pause);
   };
@@ -1591,15 +1856,60 @@ function startTypewriter(text, speedMs) {
   state.typeTimer = setTimeout(step, 260);
 }
 
+function decryptSecretHex() {
+  if (state.secretDecoded || !state.secretPlainText) return;
+  state.secretDecoded = true;
+  if (state.scrambleTimer) clearInterval(state.scrambleTimer);
+
+  const target = `*** ${state.secretPlainText} ***`;
+  const glyphs = '0123456789abcdef';
+  let frame = 0;
+  const totalFrames = 16;
+
+  state.scrambleTimer = setInterval(() => {
+    frame++;
+    if (frame >= totalFrames) {
+      clearInterval(state.scrambleTimer);
+      state.scrambleTimer = null;
+      wishSecretEl.textContent = target;
+      wishSecretEl.classList.add('decoded');
+      return;
+    }
+    const locked = Math.floor((frame / totalFrames) * target.length);
+    let out = '';
+    for (let i = 0; i < target.length; i++) {
+      if (i < locked || target[i] === ' ' || target[i] === '*') out += target[i];
+      else out += glyphs[(Math.random() * glyphs.length) | 0];
+    }
+    wishSecretEl.textContent = out;
+  }, 38);
+}
+
+wishSecretEl.addEventListener('click', (e) => {
+  if (performance.now() - state.wishOpenedAt < 500) return;
+  if (state.typeTimer) return; // Đang gõ thì để click xuyên qua thẻ để hiện hết chữ trước
+  e.stopPropagation();
+  decryptSecretHex();
+});
+
 function openWishModal() {
   const wish = CONFIG.sunWish || {};
+  const { msg, rawHex, decoded } = parseWishAndSecret();
+  state.secretRawHex = rawHex;
+  state.secretPlainText = decoded;
+  state.secretDecoded = false;
+
   wishTitleEl.textContent = wish.title || 'Lời chúc ✦';
   wishSignatureEl.textContent = wish.signature || '';
+
   state.wishOpen = true;
   state.wishOpenedAt = performance.now();
+  state.hoveredSun = false;
+  state.hoveredPortrait = false;
+  canvas.classList.remove('hovering-planet');
   tooltipEl.classList.add('hidden');
   wishModalEl.classList.remove('hidden');
-  startTypewriter(wish.message || '', wish.typeSpeedMs || 32);
+  startTypewriter(msg, wish.typeSpeedMs || 32);
 }
 
 function closeWishModal() {
@@ -1608,8 +1918,13 @@ function closeWishModal() {
     clearTimeout(state.typeTimer);
     state.typeTimer = null;
   }
+  if (state.scrambleTimer) {
+    clearInterval(state.scrambleTimer);
+    state.scrambleTimer = null;
+  }
+  state.showerTimers.forEach((id) => clearTimeout(id));
+  state.showerTimers = [];
   wishModalEl.classList.add('hidden');
-  // Sau khi đọc xong lời chúc và đóng lại, các ngôi sao tan nhẹ trở về dải ngân hà
   if (state.portraitStage === 'portrait') {
     exitPortraitStage();
   }
@@ -1654,10 +1969,12 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-// ---------- Raycasting (Hover & Tap/Click) ----------
+// ---------- Raycasting (Hover & Multi-touch-safe Tap/Click) ----------
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
-let pointerDownPos = { x: 0, y: 0 };
+const activePointers = new Set();
+let multiTouchGesture = false;
+let pointerDownPos = { x: 0, y: 0, time: 0, id: -1 };
 
 function hitTestScene(clientX, clientY) {
   pointer.x = (clientX / window.innerWidth) * 2 - 1;
@@ -1698,8 +2015,11 @@ canvas.addEventListener('pointermove', (e) => {
 
     if (tipText) {
       tooltipEl.textContent = tipText;
-      tooltipEl.style.left = `${e.clientX}px`;
-      tooltipEl.style.top = `${e.clientY}px`;
+      const pad = 150;
+      const clampedX = Math.min(Math.max(pad, e.clientX), Math.max(pad, window.innerWidth - pad));
+      const clampedY = Math.max(54, e.clientY);
+      tooltipEl.style.left = `${clampedX}px`;
+      tooltipEl.style.top = `${clampedY}px`;
       tooltipEl.classList.remove('hidden');
     } else {
       tooltipEl.classList.add('hidden');
@@ -1711,20 +2031,42 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 canvas.addEventListener('pointerdown', (e) => {
-  pointerDownPos = { x: e.clientX, y: e.clientY };
+  activePointers.add(e.pointerId);
+  if (activePointers.size > 1) {
+    multiTouchGesture = true;
+  } else {
+    multiTouchGesture = false;
+    pointerDownPos = { x: e.clientX, y: e.clientY, time: performance.now(), id: e.pointerId };
+  }
   if (state.entered) state.cameraAnim = null;
 });
 
+const releasePointer = (e) => {
+  activePointers.delete(e.pointerId);
+  if (activePointers.size === 0) {
+    // Reset cờ multi-touch ở tick kế tiếp sau khi nhấc hết các ngón tay
+    setTimeout(() => {
+      if (activePointers.size === 0) multiTouchGesture = false;
+    }, 60);
+  }
+};
+
+canvas.addEventListener('pointercancel', releasePointer);
+
 canvas.addEventListener('pointerup', (e) => {
+  const wasMulti = multiTouchGesture || activePointers.size > 1;
+  releasePointer(e);
+
+  if (wasMulti || e.pointerId !== pointerDownPos.id) return;
   if (!state.entered || isAnyModalOpen()) return;
+  if (performance.now() - pointerDownPos.time > 600) return;
   const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-  if (moved > 8) return;
+  if (moved > 10) return;
 
   const hit = hitTestScene(e.clientX, e.clientY);
   if (hit?.type === 'sun') {
     enterPortraitStage();
   } else if (hit?.type === 'portrait') {
-    // Chặn chạm đúp ngay lúc sao mới bắt đầu bay về tâm
     if (performance.now() - state.portraitEnteredAt < 750) return;
     openWishModal();
   } else if (hit?.type === 'planet') {
@@ -1738,8 +2080,12 @@ window.addEventListener('resize', () => {
   const h = window.innerHeight;
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  const dpr = Math.min(window.devicePixelRatio, PERF.maxDpr);
+  renderer.setPixelRatio(dpr);
   renderer.setSize(w, h);
+  composer.setPixelRatio(dpr);
   composer.setSize(w, h);
+  syncStardustCanvasSize();
   if (morphMaterial) {
     morphMaterial.uniforms.uProjScale.value = computeProjScale();
   }
@@ -1789,8 +2135,10 @@ function animate() {
   }
 
   updateShootingStars(dt);
+  updateStardustOverlay(dt);
 
   if (planetsRoot.visible) {
+    const visFactor = state.lastAppliedVis;
     for (const p of state.planets) {
       if (shouldAdvance) {
         const floatY = p.baseY + Math.sin(elapsed * 0.85 + p.index * 1.3) * 0.32;
@@ -1800,6 +2148,11 @@ function animate() {
           floatY,
           Math.sin(swayAngle) * p.orbitRadius
         );
+      }
+
+      // Hành tinh chưa xem có nhịp lấp lánh quầng sáng nhẹ để gợi ý khám phá, hành tinh đã xem dịu êm lại
+      if (!p.visited && visFactor > 0.98) {
+        p.auraMat.opacity = 0.40 + 0.16 * Math.sin(elapsed * 2.3 + p.index * 1.7);
       }
 
       p.photoSphere.rotation.y += 0.22 * dt;
