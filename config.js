@@ -66,7 +66,7 @@ export const CONFIG = {
     tooltip: 'Mặt Trời · Nơi ẩn chứa một lời chúc',
     title: 'Gửi tới vì sao sáng nhất 💝',
     message:
-      'Chúc em luôn rực rỡ, bình an và thật nhiều niềm vui.\nMỗi khoảnh khắc của em đều là một hành tinh đáng nhớ trong dải ngân hà nhỏ này.\n',
+      'Chúc em một năm luôn rực rỡ, bình an và thật nhiều niềm vui.\nMỗi khoảnh khắc của em đều là một hành tinh đáng nhớ trong dải ngân hà nhỏ này.\n',
     secretHex: '57 69 74 68 20 4c 4f 56 45',
     signature: '- Trann',
     typeSpeedMs: 32,
