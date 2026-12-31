@@ -4,14 +4,14 @@ export const CONFIG = {
 
   // Màn hình mở đầu 1 chạm (vừa tạo bất ngờ vừa kích hoạt nhạc nền trên điện thoại)
   intro: {
-    eyebrow: '✦ DÀNH CHO EM TRANN✦',
+    eyebrow: '✦ DÀNH CHO EM TRANN ✦',
     title: 'Một Dải Ngân Hà Nhỏ',
     subtitle: 'Mỗi hành tinh là một khoảnh khắc đẹp',
     buttonText: 'Bước vào dải ngân hà',
   },
 
   // Dòng gợi ý mờ ở đáy màn hình
-  hintText: '✦ chạm vào từng hành tinh, hoặc nơi nào đó ^^!',
+  hintText: '✦ chạm vào từng hành tinh, và nơi sáng nhất',
 
   // Nhạc nền: thả file nhạc vào cùng thư mục và đặt tên music.mp3 (nếu chưa có file, web tự phát giai điệu không gian nhẹ)
   music: {
@@ -68,7 +68,7 @@ export const CONFIG = {
     message:
       'Chúc em luôn rực rỡ, bình an và thật nhiều niềm vui.\nMỗi khoảnh khắc của em đều là một hành tinh đáng nhớ trong dải ngân hà nhỏ này.\n',
     secretHex: '57 69 74 68 20 4c 4f 56 45',
-    signature: '- For Trann',
+    signature: '- Trann',
     typeSpeedMs: 32,
   },
 
