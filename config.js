@@ -67,8 +67,8 @@ export const CONFIG = {
     title: 'Gửi tới vì sao sáng nhất 💝',
     message:
       'Chúc em một năm luôn rực rỡ, bình an và thật nhiều niềm vui.\nMỗi khoảnh khắc của em đều là một hành tinh đáng nhớ trong dải ngân hà nhỏ này.\n',
-    secretHex: '57 69 74 68 20 4c 4f 56 45',
-    signature: '- Trann',
+    secretHex: '44 6f 6e 67 20 6e 61 79 20 62 69 20 78 6f 61 20 72 6f 69 20 5e 5e',
+    signature: '- ❤️ Trann',
     typeSpeedMs: 32,
   },
 
